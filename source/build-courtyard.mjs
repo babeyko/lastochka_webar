@@ -137,11 +137,59 @@ garment(torso, [
   [0.103, 0.060, 0.035, 0.001], [0.120, 0.054, 0.032, -0.003],
   [0.136, 0.031, 0.026, 0.002], [0.143, 0.021, 0.020, 0.007],
 ], fleeceTone, fleeceMaterial);
-garment(torso, [
-  [0.096, 0.019, 0.017, -0.026], [0.107, 0.036, 0.026, -0.031],
-  [0.122, 0.043, 0.027, -0.035], [0.142, 0.040, 0.023, -0.034],
-  [0.149, 0.029, 0.017, -0.027], [0.151, 0.018, 0.011, -0.022],
-], fleeceTone, fleeceMaterial);
+const hoodEdge = paint('Dark trim on the folded hood', 0x303846, 0.91);
+const hoodSeam = paint('Ochre stitching on the hood', 0xad7429, 0.93);
+const collarCenter = new THREE.Vector3(0, 0.093, -0.035);
+
+function hoodRim(angle) {
+  const front = 0.5 + 0.5 * Math.cos(angle);
+  return new THREE.Vector3(
+    0.045 * Math.sin(angle) * (0.94 + 0.06 * Math.cos(2 * angle + 0.14)),
+    0.120 + 0.001 * front + 0.0024 * Math.sin(2 * angle + 0.45),
+    -0.029 + 0.045 * Math.cos(angle),
+  );
+}
+
+function hoodPoint(t, angle, inside) {
+  const rim = hoodRim(angle);
+  const rear = 0.5 - 0.5 * Math.cos(angle);
+  const fold = Math.sin(Math.PI * t);
+  const spread = inside ? t : t + 0.22 * fold;
+  const point = collarCenter.clone().lerp(rim, spread);
+  point.y = lerp(collarCenter.y, rim.y, t)
+    + fold * (inside ? 0.002 * Math.sin(4 * angle) : -0.012 + 0.0030 * Math.cos(angle * 3));
+  point.z -= fold * rear * (inside ? 0.005 : 0.017);
+  return point;
+}
+
+const hoodRows = Array.from({ length: 25 }, (_, row) => [Math.max(0.001, row / 24)]);
+for (const inside of [false, true]) {
+  const surface = rings(hoodRows, 48, ([t], angle) => {
+    const point = hoodPoint(t, angle, inside);
+    const tone = clothColor(fleeceTone, point.y, angle)
+      .multiplyScalar(inside ? 0.64 + 0.26 * t : 0.99 + 0.06 * Math.cos(angle * 2 + 4 * t));
+    return [...point.toArray(), tone];
+  }, inside);
+  mesh(torso, surface, fleeceMaterial);
+}
+
+const rimPath = new THREE.CatmullRomCurve3(
+  Array.from({ length: 48 }, (_, index) => hoodRim(TAU * index / 48)), true
+);
+mesh(torso, new THREE.TubeGeometry(rimPath, 72, 0.0020, 7, true), hoodEdge);
+
+for (const side of [-1, 1]) {
+  const foldPoints = Array.from({ length: 12 }, (_, index) => {
+    const u = index / 11;
+    const angle = side * (2.77 - 1.31 * u);
+    const point = hoodPoint(0.69 + 0.10 * Math.sin(u * Math.PI), angle, false);
+    point.x += side * 0.0007;
+    point.z -= 0.0007;
+    return point.toArray();
+  });
+  stroke(torso, hoodSeam, foldPoints, 0.00086);
+}
+
 stroke(torso, lining, [[-0.028, 0.129, 0.011], [-0.020, 0.119, 0.028],
   [0, 0.112, 0.034], [0.020, 0.120, 0.028], [0.028, 0.129, 0.011]], 0.0020);
 oval(torso, skin, 0, 0.146, 0.007, 0.021, 0.025, 0.020);
@@ -171,51 +219,104 @@ mesh(head, rings(skull, 60, ([y, rx, rz, cz], angle) => {
     complexion.clone().lerp(cheekTint, 0.37 * cheek).multiplyScalar(0.975 + 0.018 * Math.sin(y * 94 + angle * 5))];
 }), faceMaterial);
 
-const hairline = Array.from({ length: 33 }, (_, i) => [1 - i / 32]);
-mesh(head, rings(hairline, 80, ([fromCrown], angle) => {
-  const front = (1 + Math.cos(angle)) / 2;
-  const maxAngle = 2.20 - front * 1.22 + 0.12 * front * Math.sin(angle * 2 + 0.8);
-  const latitude = Math.max(0.002, fromCrown * maxAngle);
-  const swirl = angle * 21 + 9 * fromCrown + 1.1 * Math.sin(angle * 2);
-  const ring = Math.sin(latitude) * (1 + 0.021 * Math.cos(swirl));
-  return [0.052 * ring * Math.sin(angle), 0.035 + 0.054 * Math.cos(latitude),
-    -0.006 + 0.051 * ring * Math.cos(angle), hairTone.clone().multiplyScalar(0.93 + 0.11 * Math.cos(swirl))];
-}), hairMaterial);
+const scalpCenter = new THREE.Vector3(0, 0.030, -0.010);
 
-function sweptLock(points, width, shade) {
-  const curve = new THREE.CatmullRomCurve3(points.map(point => new THREE.Vector3(...point)));
-  const lengthSegments = 24;
-  const radialSegments = 14;
-  const geometry = new THREE.TubeGeometry(curve, lengthSegments, 1, radialSegments, false);
-  const position = geometry.attributes.position;
-  const colors = [];
-  const point = new THREE.Vector3();
-  for (let ring = 0; ring <= lengthSegments; ring++) {
-    const t = ring / lengthSegments;
-    const center = curve.getPointAt(t);
-    const taper = 0.0004 + width * (0.65 + 0.35 * Math.sin(Math.PI * t)) * (1 - t) ** 0.76;
-    for (let segment = 0; segment <= radialSegments; segment++) {
-      const index = ring * (radialSegments + 1) + segment;
-      const strand = Math.cos(TAU * segment * 4 / radialSegments + 3 * t);
-      point.fromBufferAttribute(position, index).sub(center).multiplyScalar(taper * (1 + 0.07 * strand));
-      point.z *= 0.63;
-      point.add(center);
-      position.setXYZ(index, point.x, point.y, point.z);
-      const color = hairTone.clone().multiplyScalar(shade + 0.11 * strand);
-      colors.push(color.r, color.g, color.b);
-    }
-  }
-  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  geometry.computeVertexNormals();
-  mesh(head, geometry, hairMaterial);
+function scalpPoint(azimuth, latitude, lift = 0) {
+  const circle = Math.sin(latitude);
+  const rear = smoothstep(-Math.cos(azimuth), 0.02, 0.84);
+  const nape = rear * smoothstep(latitude, 1.63, 2.52);
+  return new THREE.Vector3(
+    (0.052 + lift + 0.004 * nape) * circle * Math.sin(azimuth),
+    scalpCenter.y + (0.061 + lift) * Math.cos(latitude),
+    scalpCenter.z + (0.055 + lift + 0.0035 * rear) * circle * Math.cos(azimuth) + 0.011 * nape,
+  );
 }
 
-sweptLock([[0.029, 0.070, 0.022], [0.013, 0.065, 0.037], [-0.007, 0.057, 0.043],
-  [-0.027, 0.049, 0.041], [-0.041, 0.043, 0.029]], 0.010, 1.16);
-sweptLock([[0.024, 0.077, 0.015], [0.007, 0.072, 0.033], [-0.013, 0.064, 0.041],
-  [-0.035, 0.057, 0.028], [-0.046, 0.048, 0.019]], 0.008, 1.06);
-sweptLock([[-0.021, 0.056, 0.041], [-0.030, 0.045, 0.038],
-  [-0.031, 0.039, 0.034], [-0.028, 0.035, 0.033]], 0.0048, 0.93);
+const hairline = [
+  [1.041, -0.010], [1.026, -0.0051], [1.012, -0.0019],
+  ...Array.from({ length: 41 }, (_, i) => [1 - i / 40, 0]),
+];
+mesh(head, rings(hairline, 96, ([distance, hem], azimuth) => {
+  const direction = Math.cos(azimuth);
+  const front = (1 + direction) / 2;
+  const side = Math.abs(Math.sin(azimuth));
+  const rear = smoothstep(-direction, 0.04, 0.91);
+  const earNotch = Math.exp(-Math.pow((direction - 0.095) / 0.23, 2));
+  const templePoint = Math.exp(-Math.pow((direction - 0.42) / 0.19, 2));
+  const behindEar = Math.exp(-Math.pow((direction + 0.30) / 0.235, 2));
+  const limit = 2.22 - 1.18 * front + 0.24 * rear - 0.235 * earNotch + 0.12 * templePoint + 0.20 * behindEar
+    + 0.045 * (1 - rear) * side * Math.sin(azimuth);
+  const latitude = Math.max(0.001, distance * limit);
+  const flow = azimuth + 0.59 * Math.sin(latitude * 0.82) * Math.sin(azimuth);
+  const strand = Math.cos(29 * flow + 3.4 * Math.sin(latitude * 2.1));
+  const point = scalpPoint(azimuth, latitude, hem + 0.00075 * strand);
+  const color = hairTone.clone().multiplyScalar(0.92 + 0.10 * strand + 0.056 * Math.cos(6 * flow) - 0.06 * rear);
+  return [...point.toArray(), color];
+}), hairMaterial);
+
+function hairRibbon(parent, points, width, thickness, shade, outward) {
+  const curve = new THREE.CatmullRomCurve3(points);
+  const sections = Array.from({ length: 35 }, (_, i) => {
+    const t = i / 34;
+    const center = curve.getPointAt(t);
+    const tangent = curve.getTangentAt(t);
+    const edge = new THREE.Vector3().crossVectors(outward(center), tangent).normalize();
+    const normal = new THREE.Vector3().crossVectors(tangent, edge).normalize();
+    const taper = 0.04 + (0.59 + 0.61 * Math.sin(Math.PI * t)) * (1 - t) ** 0.67;
+    return [t, center, edge, normal, taper];
+  });
+  const geometry = rings(sections, 20, ([t, center, edge, normal, taper], angle) => {
+    const strand = Math.cos(angle * 6 + 3.2 * t + 0.52 * Math.sin(t * Math.PI));
+    const point = center.clone()
+      .addScaledVector(edge, width * taper * Math.cos(angle))
+      .addScaledVector(normal, thickness * taper * Math.sin(angle) * (1 + 0.075 * strand));
+    const color = hairTone.clone().multiplyScalar(shade + 0.08 * strand + 0.045 * Math.sin(angle));
+    return [...point.toArray(), color];
+  });
+  return mesh(parent, geometry, hairMaterial);
+}
+
+const scalpOut = point => point.clone().sub(scalpCenter);
+function sweepOverScalp(angles, width, thickness, shade) {
+  return hairRibbon(head, angles.map(([azimuth, latitude, lift]) => scalpPoint(azimuth, latitude, lift)),
+    width, thickness, shade, scalpOut);
+}
+
+for (const side of [-1, 1]) {
+  // These broader locks sweep back into the high tie and frame the exposed ear.
+  sweepOverScalp([
+    [side * 0.10, 0.70, 0], [side * 0.42, 0.75, 0.0033], [side * 0.84, 0.98, 0.0047],
+    [side * 1.33, 1.26, 0.0033], [side * 1.80, 1.16, 0.0025],
+    [side * 2.35, 1.10, 0.0008], [side * 3.04, 1.12, -0.0007],
+  ], 0.010, 0.0040, side < 0 ? 1.12 : 1.06);
+  sweepOverScalp([
+    [side * 0.19, 0.53, 0], [side * 0.56, 0.64, 0.0023], [side * 1.01, 0.77, 0.0036],
+    [side * 1.55, 0.88, 0.0030], [side * 2.15, 0.94, 0.0016], [side * 3.05, 1.06, -0.0008],
+  ], 0.009, 0.0030, 1.04);
+  // The hair from the neckline follows the rounded back of the skull into the band.
+  sweepOverScalp([
+    [side * 1.92, 1.86, 0], [side * 2.15, 2.02, 0.0016], [side * 2.43, 2.04, 0.0028],
+    [side * 2.67, 1.89, 0.0025], [side * 2.86, 1.57, 0.0019], [side * 3.02, 1.13, 0],
+  ], 0.0071, 0.0019, side < 0 ? 1.14 : 1.06);
+  sweepOverScalp([
+    [side * 1.77, 1.50, 0], [side * 2.00, 1.67, 0.0018], [side * 2.32, 1.75, 0.0026],
+    [side * 2.60, 1.64, 0.0025], [side * 2.87, 1.35, 0.0017], [side * 3.04, 1.12, 0],
+  ], 0.0066, 0.0017, side < 0 ? 1.10 : 1.03);
+  sweepOverScalp([
+    [side * 2.57, 1.58, -0.0010], [side * 2.37, 1.84, 0.0018],
+    [side * 2.13, 2.04, 0.0024], [side * 1.93, 2.09, 0.0020],
+    [side * 1.82, 2.06, 0.0007], [side * 1.74, 1.96, -0.0004],
+  ], 0.0100, 0.0027, side < 0 ? 1.04 : 0.99);
+}
+
+hairRibbon(head, [
+  [0.018, 0.067, 0.029], [0.011, 0.068, 0.046], [-0.004, 0.059, 0.054],
+  [-0.007, 0.046, 0.053], [-0.006, 0.037, 0.047],
+].map(point => new THREE.Vector3(...point)), 0.0095, 0.0032, 1.11, scalpOut);
+hairRibbon(head, [
+  [0.009, 0.068, 0.030], [-0.009, 0.068, 0.043], [-0.026, 0.054, 0.042],
+  [-0.039, 0.043, 0.027], [-0.043, 0.024, 0.014],
+].map(point => new THREE.Vector3(...point)), 0.0094, 0.0037, 1.04, scalpOut);
 
 oval(head, skin, 0, 0.004, 0.042, 0.0067, 0.0080, 0.0078);
 oval(head, skin, 0, 0.013, 0.042, 0.0039, 0.010, 0.0050);
@@ -239,34 +340,32 @@ for (const side of [-1, 1]) {
     [side * 0.025, 0.0374, 0.0354], [side * 0.0285, 0.035, 0.0335]], 0.0014);
 }
 
-const ponytail = group(head, 'Ponytail', 0, 0.042, -0.049);
-oval(ponytail, coral, 0, 0.001, -0.007, 0.011, 0.012, 0.008);
-const ponyPath = new THREE.CatmullRomCurve3([
-  [0, 0, 0], [0, 0.005, -0.017], [-0.005, 0.011, -0.041],
-  [-0.010, -0.008, -0.065], [-0.010, -0.026, -0.103], [-0.005, -0.022, -0.143],
-].map(p => new THREE.Vector3(...p)));
-const tailSegments = 32;
-const tailRadial = 22;
-const tailGeometry = new THREE.TubeGeometry(ponyPath, tailSegments, 1, tailRadial, false);
-const tailPosition = tailGeometry.attributes.position;
-const tailColors = [];
-for (let i = 0; i <= tailSegments; i++) {
-  const t = i / tailSegments;
-  const center = ponyPath.getPointAt(t);
-  const width = 0.00045 + (0.011 + 0.023 * Math.sin(Math.PI * t)) * (1 - t) ** 0.83;
-  for (let j = 0; j <= tailRadial; j++) {
-    const vertex = i * (tailRadial + 1) + j;
-    const stripe = Math.cos(TAU * j / tailRadial * 8 + t * 5.2);
-    const point = new THREE.Vector3().fromBufferAttribute(tailPosition, vertex).sub(center)
-      .multiplyScalar(width * (1 + 0.06 * stripe)).add(center);
-    tailPosition.setXYZ(vertex, point.x, point.y, point.z);
-    const color = hairTone.clone().multiplyScalar(0.98 + 0.14 * stripe);
-    tailColors.push(color.r, color.g, color.b);
-  }
+const ponytail = group(head, 'Ponytail', 0, 0.056, -0.059);
+const bandMaterial = paint('Coral ponytail band', 0xe17b61, 0.85);
+const band = mesh(ponytail, new THREE.CylinderGeometry(0.0109, 0.0121, 0.0134, 24), bandMaterial);
+band.rotation.x = Math.PI / 2;
+band.position.z = -0.007;
+const bandSeam = mesh(ponytail, new THREE.TorusGeometry(0.0114, 0.0009, 8, 28), coral);
+bandSeam.position.z = -0.0124;
+const ponytailEnds = group(ponytail, 'PonytailEnds', 0, 0, 0);
+const tailFacing = new THREE.Vector3(1, 0, 0);
+function tailLock(parent, rows, width, depth, shade) {
+  return hairRibbon(parent, rows.map(p => new THREE.Vector3(...p)), width, depth, shade, () => tailFacing);
 }
-tailGeometry.setAttribute('color', new THREE.Float32BufferAttribute(tailColors, 3));
-tailGeometry.computeVertexNormals();
-mesh(ponytail, tailGeometry, hairMaterial);
+
+tailLock(ponytailEnds, [
+  [0.002, -0.001, -0.013], [-0.001, 0.004, -0.035], [-0.006, 0.004, -0.058],
+  [-0.010, -0.012, -0.083], [-0.012, -0.032, -0.111], [-0.008, -0.024, -0.144],
+  [-0.005, -0.030, -0.162],
+], 0.030, 0.014, 0.97);
+tailLock(ponytail, [
+  [0.001, 0.003, -0.013], [-0.002, 0.017, -0.034], [-0.006, 0.023, -0.063],
+  [-0.011, 0.015, -0.088], [-0.009, -0.003, -0.113], [-0.007, 0.004, -0.139],
+], 0.020, 0.011, 1.14);
+tailLock(ponytailEnds, [
+  [0.000, -0.004, -0.015], [-0.003, -0.012, -0.032], [-0.008, -0.028, -0.053],
+  [-0.010, -0.045, -0.072], [-0.008, -0.048, -0.100], [-0.006, -0.053, -0.117],
+], 0.015, 0.009, 0.85);
 
 function bone(parent, name, x, y, z) {
   const joint = new THREE.Bone();
@@ -472,8 +571,9 @@ function sampleGirl(t) {
     0.12 * stride * Math.sin(gait), 0.025 * stride * Math.sin(gait - 0.44));
   head.rotation.x = 0.12 * strike - 0.10 * stride - 0.040 * stride * takeoffBob;
   head.rotation.y = -0.23 + 0.18 * strike + stride * (0.10 - 0.06 * Math.sin(gait));
-  ponytail.rotation.x = -0.09 + stride * (0.28 + 0.19 * Math.sin(gait * 2 - 0.83)) + strike * 0.31;
-  ponytail.rotation.z = Math.sin(gait - 0.65) * 0.20 * stride;
+  ponytail.rotation.x = 0.02 + stride * (0.10 + 0.12 * Math.sin(gait * 2 - 0.83)) + strike * 0.16;
+  ponytail.rotation.z = Math.sin(gait - 0.65) * 0.14 * stride;
+  ponytailEnds.rotation.x = 0.13 * stride * Math.sin(gait * 2 - 2.08) + 0.07 * strike;
 
   for (const limb of limbs) {
     const run = strideForFoot(t, limb.side, rig.position.x);
@@ -509,7 +609,7 @@ function sampleBall(t) {
 
 const targets = [
   [rig, 'position'], [rig, 'quaternion'], [rig, 'scale'], [ball, 'position'], [ball, 'quaternion'], [ball, 'scale'],
-  ...[torso, head, ponytail, ...limbs.flatMap(limb => [limb.hip, limb.knee, limb.shoe, limb.shoulder, limb.elbow])]
+  ...[torso, head, ponytail, ponytailEnds, ...limbs.flatMap(limb => [limb.hip, limb.knee, limb.shoe, limb.shoulder, limb.elbow])]
     .map(item => [item, 'quaternion']),
 ];
 const frameCount = Math.ceil(duration * 60);
