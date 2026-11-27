@@ -48,7 +48,7 @@ async function asset(path, signal) {
 }
 
 async function loadFlight(context) {
-  const buffer = await asset('./assets/swallow.glb?v=gliding-flight', context.signal);
+  const buffer = await asset('./assets/swallow.glb?v=flyby', context.signal);
   const { scene, animations } = await new GLTFLoader().parseAsync(buffer, '');
   const mixer = new THREE.AnimationMixer(scene);
   context.onClose(() => {
@@ -128,14 +128,19 @@ previewButton.addEventListener('click', async () => {
   homeStatus.textContent = '';
   try {
     const flight = await loadFlight(context);
-    const aspect = facade.height / facade.width;
-    const camera = new THREE.OrthographicCamera(-0.5, 0.5, aspect / 2, -aspect / 2, 0.01, 10);
-    camera.position.z = 2;
+    const aspect = facade.width / facade.height;
+    const distance = 1.0;
+    const fieldOfView = 2 * Math.atan(0.5 / (aspect * distance));
+    const camera = new THREE.PerspectiveCamera(THREE.MathUtils.radToDeg(fieldOfView), aspect, 0.01, 10);
+    camera.position.z = distance;
+    camera.updateMatrixWorld();
     const view = makeView(context, previewSurface, camera, () => [previewSurface.clientWidth, previewSurface.clientHeight]);
     const anchor = new THREE.Group();
     anchor.position.set((mural.left + mural.width / 2) / facade.width - 0.5,
       (facade.height / 2 - mural.top - mural.height / 2) / facade.width, 0);
+    anchor.rotation.x = 0.58;
     anchor.scale.setScalar(mural.width / facade.width);
+    anchor.scale.multiplyScalar(fitFlightToFrame(anchor, camera, flight.envelope));
     anchor.add(flight.model);
     view.scene.add(anchor);
     flight.action.play();
@@ -177,12 +182,17 @@ function fitFlightToFrame(anchor, camera, envelope) {
   if (!envelope?.length) return 1;
   anchor.updateMatrix();
   const corner = new THREE.Vector3();
+  const center = new THREE.Vector3();
   const fits = scale => envelope.every(([left, bottom, back, right, top, front]) => {
+    // The bird can brush the edges during the pass while its center stays in the shot.
+    center.set((left + right) / 2, (bottom + top) / 2, (back + front) / 2)
+      .multiplyScalar(scale).applyMatrix4(anchor.matrix).project(camera);
+    if (Math.abs(center.x) > 0.92 || Math.abs(center.y) > 0.92) return false;
     for (const x of [left, right]) {
       for (const y of [bottom, top]) {
         for (const z of [back, front]) {
           corner.set(x, y, z).multiplyScalar(scale).applyMatrix4(anchor.matrix).project(camera);
-          if (Math.abs(corner.x) > 0.94 || Math.abs(corner.y) > 0.94 || Math.abs(corner.z) > 1) return false;
+          if (Math.abs(corner.x) > 1.16 || Math.abs(corner.y) > 1.16 || Math.abs(corner.z) > 1) return false;
         }
       }
     }
