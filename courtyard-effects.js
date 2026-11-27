@@ -91,7 +91,7 @@ export function createCourtyardEffects(stage, disposeWithScene) {
     const entry = THREE.MathUtils.clamp(time / 0.78, 0, 1);
     const slide = 1 - (1 - entry) ** 3;
     banner.mesh.position.set(0.01 - 0.50 * (1 - slide), 0.238 + 0.020 * (1 - slide), 0.019);
-    banner.material.opacity = ease(entry, 0, 0.23) * (1 - ease(time, 6.57, 7.12));
+    banner.material.opacity = ease(entry, 0, 0.23) * (1 - ease(time, timing.duration - 0.90, timing.duration - 0.36));
     banner.mesh.visible = banner.material.opacity > 0.001;
 
     progress.value = ease(time, timing.dissolveStart, timing.dissolveEnd - 0.09);
@@ -104,7 +104,7 @@ export function createCourtyardEffects(stage, disposeWithScene) {
     grains.visible = time > timing.dissolveStart && time < timing.dissolveEnd + 0.23;
     if (!grains.visible) return;
     for (let i = 0; i < grains.count; i++) {
-      const age = (time - timing.dissolveStart - scatter(i, 1) * 1.07) / 0.68;
+      const age = (time - timing.dissolveStart - scatter(i, 1) * 0.80 * (timing.dissolveEnd - timing.dissolveStart)) / 0.52;
       if (age <= 0 || age >= 1) {
         grains.setMatrixAt(i, resetGrains);
         continue;

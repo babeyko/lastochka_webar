@@ -8,15 +8,15 @@ globalThis.FileReader = class {
   async readAsArrayBuffer(blob) { this.result = await blob.arrayBuffer(); this.onloadend(); }
 };
 
-const { clamp, smoothstep } = THREE.MathUtils;
+const { clamp, lerp, smoothstep } = THREE.MathUtils;
 const TAU = Math.PI * 2;
-const duration = 7.65;
+const duration = 5.88;
 const kick = 1.30;
 const firstBounce = kick + 0.82;
 const secondBounce = firstBounce + 0.54;
 const chaseStart = secondBounce + 0.08;
-const dissolveStart = 4.62;
-const dissolveEnd = 6.16;
+const dissolveStart = 3.56;
+const dissolveEnd = 4.29;
 const ground = -0.277;
 const ballRadius = 0.061;
 const actorScale = 0.86;
@@ -95,12 +95,12 @@ function rings(rows, segments, sample, reverse = false) {
   return geometry;
 }
 
-const fleeceTone = new THREE.Color(0xdca344);
-const denimTone = new THREE.Color(0x34495e);
+const fleeceTone = new THREE.Color(0xefad31);
+const denimTone = new THREE.Color(0x263851);
 const complexion = new THREE.Color(0xe8b394);
 const cheekTint = new THREE.Color(0xc17f70);
-const hairTone = new THREE.Color(0x473025);
-const sneakerTone = new THREE.Color(0xb9503e);
+const hairTone = new THREE.Color(0x58372a);
+const sneakerTone = new THREE.Color(0xdb684e);
 const material = (name, roughness) => new THREE.MeshStandardMaterial({ name, vertexColors: true, roughness });
 const fleeceMaterial = material('Fleece with cloth shading', 0.93);
 const denimMaterial = material('Denim with cloth shading', 0.94);
@@ -132,8 +132,8 @@ garment(rig, [
 ], denimTone, denimMaterial);
 garment(torso, [
   [-0.006, 0.049, 0.034, 0.002], [-0.001, 0.055, 0.040, 0.002],
-  [0.012, 0.053, 0.039, 0.003], [0.031, 0.055, 0.041, 0.003],
-  [0.054, 0.055, 0.041, 0.006], [0.082, 0.055, 0.038, 0.003],
+  [0.012, 0.053, 0.039, 0.003], [0.031, 0.060, 0.043, 0.003],
+  [0.054, 0.058, 0.044, 0.006], [0.082, 0.055, 0.038, 0.003],
   [0.103, 0.060, 0.035, 0.001], [0.120, 0.054, 0.032, -0.003],
   [0.136, 0.031, 0.026, 0.002], [0.143, 0.021, 0.020, 0.007],
 ], fleeceTone, fleeceMaterial);
@@ -182,6 +182,41 @@ mesh(head, rings(hairline, 80, ([fromCrown], angle) => {
     -0.006 + 0.051 * ring * Math.cos(angle), hairTone.clone().multiplyScalar(0.93 + 0.11 * Math.cos(swirl))];
 }), hairMaterial);
 
+function sweptLock(points, width, shade) {
+  const curve = new THREE.CatmullRomCurve3(points.map(point => new THREE.Vector3(...point)));
+  const lengthSegments = 24;
+  const radialSegments = 14;
+  const geometry = new THREE.TubeGeometry(curve, lengthSegments, 1, radialSegments, false);
+  const position = geometry.attributes.position;
+  const colors = [];
+  const point = new THREE.Vector3();
+  for (let ring = 0; ring <= lengthSegments; ring++) {
+    const t = ring / lengthSegments;
+    const center = curve.getPointAt(t);
+    const taper = 0.0004 + width * (0.65 + 0.35 * Math.sin(Math.PI * t)) * (1 - t) ** 0.76;
+    for (let segment = 0; segment <= radialSegments; segment++) {
+      const index = ring * (radialSegments + 1) + segment;
+      const strand = Math.cos(TAU * segment * 4 / radialSegments + 3 * t);
+      point.fromBufferAttribute(position, index).sub(center).multiplyScalar(taper * (1 + 0.07 * strand));
+      point.z *= 0.63;
+      point.add(center);
+      position.setXYZ(index, point.x, point.y, point.z);
+      const color = hairTone.clone().multiplyScalar(shade + 0.11 * strand);
+      colors.push(color.r, color.g, color.b);
+    }
+  }
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geometry.computeVertexNormals();
+  mesh(head, geometry, hairMaterial);
+}
+
+sweptLock([[0.029, 0.070, 0.022], [0.013, 0.065, 0.037], [-0.007, 0.057, 0.043],
+  [-0.027, 0.049, 0.041], [-0.041, 0.043, 0.029]], 0.010, 1.16);
+sweptLock([[0.024, 0.077, 0.015], [0.007, 0.072, 0.033], [-0.013, 0.064, 0.041],
+  [-0.035, 0.057, 0.028], [-0.046, 0.048, 0.019]], 0.008, 1.06);
+sweptLock([[-0.021, 0.056, 0.041], [-0.030, 0.045, 0.038],
+  [-0.031, 0.039, 0.034], [-0.028, 0.035, 0.033]], 0.0048, 0.93);
+
 oval(head, skin, 0, 0.004, 0.042, 0.0067, 0.0080, 0.0078);
 oval(head, skin, 0, 0.013, 0.042, 0.0039, 0.010, 0.0050);
 stroke(head, lip, [[-0.0095, -0.008, 0.0395], [-0.003, -0.0095, 0.041],
@@ -190,9 +225,11 @@ for (const side of [-1, 1]) {
   const ear = oval(head, skin, side * 0.044, 0.011, -0.004, 0.0067, 0.0118, 0.0071);
   ear.rotation.z = side * -0.19;
   oval(head, blush, side * 0.049, 0.011, -0.001, 0.0021, 0.0063, 0.0035);
-  const eye = group(head, 'Eye' + side, side * 0.020, 0.025, 0.0376);
+  const cheekMark = oval(head, blush, side * 0.032, 0.006, 0.035, 0.0085, 0.0058, 0.0018);
+  cheekMark.rotation.y = side * 0.67;
+  const eye = group(head, 'Eye' + side, side * 0.020, 0.025, 0.0388);
   eye.rotation.y = side * 0.40;
-  oval(eye, sclera, 0, 0, 0, 0.0084, 0.0045, 0.0034);
+  oval(eye, sclera, 0, 0, 0, 0.0085, 0.0053, 0.0034);
   oval(eye, iris, side * -0.0006, -0.0001, 0.0030, 0.0034, 0.0035, 0.00145);
   oval(eye, dark, side * -0.0006, -0.0001, 0.0041, 0.00185, 0.0021, 0.0007);
   oval(eye, cream, -0.0017, 0.00155, 0.0048, 0.00085, 0.0008, 0.0004);
@@ -205,8 +242,8 @@ for (const side of [-1, 1]) {
 const ponytail = group(head, 'Ponytail', 0, 0.042, -0.049);
 oval(ponytail, coral, 0, 0.001, -0.007, 0.011, 0.012, 0.008);
 const ponyPath = new THREE.CatmullRomCurve3([
-  [0, 0, 0], [0, 0.005, -0.017], [-0.005, 0.001, -0.034],
-  [-0.010, -0.013, -0.057], [-0.013, -0.033, -0.079], [-0.011, -0.040, -0.106],
+  [0, 0, 0], [0, 0.005, -0.017], [-0.005, 0.011, -0.041],
+  [-0.010, -0.008, -0.065], [-0.010, -0.026, -0.103], [-0.005, -0.022, -0.143],
 ].map(p => new THREE.Vector3(...p)));
 const tailSegments = 32;
 const tailRadial = 22;
@@ -216,7 +253,7 @@ const tailColors = [];
 for (let i = 0; i <= tailSegments; i++) {
   const t = i / tailSegments;
   const center = ponyPath.getPointAt(t);
-  const width = 0.00045 + (0.010 + 0.019 * Math.sin(Math.PI * t)) * (1 - t) ** 0.83;
+  const width = 0.00045 + (0.011 + 0.023 * Math.sin(Math.PI * t)) * (1 - t) ** 0.83;
   for (let j = 0; j <= tailRadial; j++) {
     const vertex = i * (tailRadial + 1) + j;
     const stripe = Math.cos(TAU * j / tailRadial * 8 + t * 5.2);
@@ -275,9 +312,11 @@ function makeSneaker(shoe) {
     [0.029, 0.020, 0.013, -0.004], [0.045, 0.019, 0.009, -0.007],
     [0.054, 0.014, 0.006, -0.009], [0.057, 0.002, 0.003, -0.010],
   ];
+  const sneakerTip = new THREE.Color(0xe0d9c8);
   const upperMesh = rings(upper, 28, ([z, rx, ry, y], angle) => [
     rx * Math.sin(angle), y + ry * Math.cos(angle), z,
-    sneakerTone.clone().multiplyScalar(0.93 + 0.10 * Math.max(0, Math.cos(angle))),
+    sneakerTone.clone().lerp(sneakerTip, 0.93 * smoothstep(z, 0.046, 0.054))
+      .multiplyScalar(0.93 + 0.10 * Math.max(0, Math.cos(angle))),
   ], true);
   mesh(shoe, upperMesh, shoeMaterial);
   mesh(shoe, rings(upper, 28, ([z, rx], angle) => [
@@ -299,10 +338,10 @@ const limbs = [-1, 1].map(side => {
   skinnedCloth(rig, hip, knee, upperLeg, [
     [-0.020, 0.025, 0.028, -0.003], [-0.003, 0.030, 0.031, 0],
     [0.021, 0.028, 0.030, -0.001], [0.046, 0.025, 0.027, -0.001],
-    [0.076, 0.023, 0.024, 0.001], [0.096, 0.021, 0.022, 0.002],
-    [0.113, 0.021, 0.022, 0.003], [0.128, 0.021, 0.022, 0.003],
-    [0.149, 0.021, 0.022, 0.002], [0.173, 0.018, 0.018, 0.001],
-    [0.195, 0.017, 0.016, 0.002], [0.205, 0.017, 0.015, 0.002],
+    [0.076, 0.025, 0.028, 0.001], [0.096, 0.024, 0.027, 0.002],
+    [0.113, 0.025, 0.026, 0.003], [0.128, 0.024, 0.028, 0.003],
+    [0.149, 0.025, 0.027, 0.002], [0.173, 0.024, 0.027, 0.001],
+    [0.189, 0.024, 0.023, 0.002], [0.200, 0.024, 0.023, 0.002],
   ], denimTone, denimMaterial);
   const shoe = group(knee, 'Shoe' + suffix, 0, -lowerLeg, 0);
   makeSneaker(shoe);
@@ -314,7 +353,7 @@ const limbs = [-1, 1].map(side => {
     [0.010, 0.021, 0.021, 0], [0.030, 0.019, 0.020, 0.002],
     [0.048, 0.017, 0.018, 0.003], [0.062, 0.017, 0.019, 0.004],
     [0.079, 0.017, 0.018, 0.003], [0.096, 0.015, 0.015, 0.002],
-    [0.111, 0.013, 0.013, 0.002], [0.115, 0.012, 0.013, 0.002],
+    [0.106, 0.016, 0.017, 0.002], [0.114, 0.014, 0.015, 0.002],
   ], fleeceTone, fleeceMaterial);
   oval(elbow, skin, 0, -0.066, 0.002, 0.012, 0.016, 0.010);
   oval(elbow, skin, side * -0.006, -0.065, 0.008, 0.005, 0.009, 0.006);
@@ -367,46 +406,96 @@ function setFoot(limb, forward, lift, pitch, hipHeight) {
 }
 
 const bump = (t, a, b, c, d) => smoothstep(t, a, b) * (1 - smoothstep(t, c, d));
+const stridePeriod = 0.606;
+const stanceFraction = 0.32;
+const runSpeed = 0.54;
+const accelerationTime = 0.25;
+const runOriginX = -0.052;
+const soleHeight = 0.024;
+const contactToe = 0.050;
+const takeoffPitch = 0.54;
+
+function runX(time) {
+  const elapsed = clamp(time - chaseStart, 0, dissolveEnd - chaseStart);
+  const u = Math.min(elapsed / accelerationTime, 1);
+  // Integral of eased acceleration, followed by constant forward speed.
+  return runOriginX + runSpeed * (accelerationTime * (u ** 3 - 0.5 * u ** 4)
+    + Math.max(0, elapsed - accelerationTime));
+}
+
+function strideForFoot(time, side, rootX) {
+  const offset = side > 0 ? 0.5 : 0;
+  const stride = (time - chaseStart) / stridePeriod + offset;
+  const cycle = Math.floor(stride);
+  const phase = stride - cycle;
+  const touchdown = chaseStart + (cycle - offset) * stridePeriod;
+  const toeX = runX(touchdown) + actorScale * (0.054 + contactToe);
+  let ankleX;
+  let ankleY;
+  let pitch;
+
+  if (phase <= stanceFraction) {
+    // The forefoot remains in one spot while the heel rises for push-off.
+    pitch = takeoffPitch * smoothstep(phase / stanceFraction, 0.52, 1);
+    ankleX = toeX - actorScale * (contactToe * Math.cos(pitch) - soleHeight * Math.sin(pitch));
+    ankleY = soleHeight * Math.cos(pitch) + contactToe * Math.sin(pitch);
+  } else {
+    const swing = (phase - stanceFraction) / (1 - stanceFraction);
+    const takeoffX = toeX - actorScale * (contactToe * Math.cos(takeoffPitch) - soleHeight * Math.sin(takeoffPitch));
+    const landingX = runX(touchdown + stridePeriod) + actorScale * 0.054;
+    const takeoffY = soleHeight * Math.cos(takeoffPitch) + contactToe * Math.sin(takeoffPitch);
+    const clearance = 0.113 * Math.sin(Math.PI * swing) ** 1.07;
+    ankleX = lerp(takeoffX, landingX, smoothstep(swing, 0, 1));
+    ankleY = lerp(takeoffY, soleHeight, smoothstep(swing, 0, 1)) + clearance;
+    pitch = lerp(takeoffPitch, 0, smoothstep(swing, 0, 0.46))
+      - 0.22 * bump(swing, 0.18, 0.53, 0.64, 1);
+  }
+
+  return { phase, forward: (ankleX - rootX) / actorScale, lift: ankleY - soleHeight, pitch };
+}
+
 function sampleGirl(t) {
   const approach = smoothstep(t, 0.22, 1.07);
-  const pursue = clamp((t - chaseStart) / (6.12 - chaseStart), 0, 1);
-  const stride = smoothstep(t, chaseStart - 0.05, chaseStart + 0.37);
+  const stride = smoothstep(t, chaseStart, chaseStart + 0.20);
+  const facingRun = smoothstep(t, chaseStart - 0.22, chaseStart + 0.08);
   const approachStrength = bump(t, 0.20, 0.40, 0.80, 1.08);
   const windup = bump(t, 0.87, 1.11, 1.14, 1.28);
   const strike = bump(t, 1.14, kick, 1.34, 1.73);
-  const gait = (t - chaseStart) * TAU * 2.32;
-  const hips = 0.225 - 0.012 * windup + 0.004 * strike + stride * (0.012 + 0.009 * Math.cos(gait * 2));
-  rig.position.set(-0.194 + 0.142 * approach + 0.017 * strike + 0.756 * pursue ** 1.10, ground + hips * actorScale, 0.102 + 0.040 * pursue);
-  rig.rotation.set(0, 1.02 + 0.31 * approach + 0.12 * stride, 0);
-  const fade = smoothstep(t, 0, 0.29) * (1 - smoothstep(t, dissolveEnd - 0.42, dissolveEnd));
+  const gait = (t - chaseStart) * TAU / stridePeriod;
+  const takeoffBob = Math.cos(2 * gait - 1.64 * Math.PI);
+  const hips = lerp(0.225 - 0.012 * windup + 0.004 * strike, 0.217 + 0.013 * takeoffBob, stride);
+  rig.position.set(-0.194 + 0.142 * approach + 0.017 * strike + runX(t) - runOriginX, ground + hips * actorScale, 0.102);
+  rig.rotation.set(0, lerp(1.06 + 0.27 * approach, Math.PI / 2, facingRun), 0);
+  const fade = smoothstep(t, 0, 0.29) * (1 - smoothstep(t, dissolveEnd - 0.07, dissolveEnd));
   rig.scale.setScalar(actorScale * (0.001 + 0.999 * fade));
-  torso.rotation.x = 0.10 + 0.20 * stride - 0.17 * windup + 0.10 * strike;
-  torso.rotation.z = stride * Math.sin(gait) * 0.037;
-  head.rotation.x = 0.12 * strike - 0.08 * stride;
-  head.rotation.y = -0.26 + 0.19 * strike + 0.06 * stride;
-  ponytail.rotation.x = -0.08 + 0.30 * stride * Math.sin(gait * 2 + 1.0) + strike * 0.31;
-  ponytail.rotation.z = Math.sin(gait) * 0.27 * stride;
+  torso.rotation.set(0.10 + 0.23 * stride - 0.17 * windup + 0.10 * strike,
+    0.12 * stride * Math.sin(gait), 0.025 * stride * Math.sin(gait - 0.44));
+  head.rotation.x = 0.12 * strike - 0.10 * stride - 0.040 * stride * takeoffBob;
+  head.rotation.y = -0.23 + 0.18 * strike + stride * (0.10 - 0.06 * Math.sin(gait));
+  ponytail.rotation.x = -0.09 + stride * (0.28 + 0.19 * Math.sin(gait * 2 - 0.83)) + strike * 0.31;
+  ponytail.rotation.z = Math.sin(gait - 0.65) * 0.20 * stride;
 
   for (const limb of limbs) {
-    const cycle = gait + (limb.side > 0 ? Math.PI : 0);
+    const run = strideForFoot(t, limb.side, rig.position.x);
     const shortStep = (t - 0.20) * TAU * 2.8 + (limb.side > 0 ? Math.PI : 0);
-    const swing = Math.sin(cycle);
-    const lift = Math.max(0, Math.cos(cycle));
     const kickLeg = limb.side > 0;
-    const footForward = 0.090 * swing * stride + 0.048 * Math.sin(shortStep) * approachStrength
+    const readyForward = 0.048 * Math.sin(shortStep) * approachStrength
       + (kickLeg ? -0.116 * windup + 0.142 * strike : 0.021 * windup - 0.013 * strike);
-    const footLift = 0.062 * lift ** 1.5 * stride + 0.021 * Math.max(0, Math.cos(shortStep)) * approachStrength
+    const readyLift = 0.021 * Math.max(0, Math.cos(shortStep)) * approachStrength
       + (kickLeg ? 0.051 * windup + 0.082 * strike : 0);
-    setFoot(limb, footForward, footLift, -0.39 * lift * stride + (kickLeg ? -0.15 * strike : 0), hips);
-    limb.shoulder.rotation.set(0.10 + 0.61 * swing * stride + limb.side * 0.39 * strike
-      + 0.29 * Math.sin(shortStep) * approachStrength, 0, limb.side * (0.14 + 0.13 * windup));
-    limb.elbow.rotation.x = -0.33 - 0.94 * stride - 0.28 * strike;
+    setFoot(limb, lerp(readyForward, run.forward, stride), lerp(readyLift, run.lift, stride),
+      lerp(kickLeg ? -0.15 * strike : 0, run.pitch, stride), hips);
+    const pump = Math.cos(TAU * (run.phase - 0.02));
+    limb.shoulder.rotation.set(lerp(0.10 + 0.29 * Math.sin(shortStep) * approachStrength
+      + limb.side * 0.39 * strike, 0.06 + 0.77 * pump, stride),
+    limb.side * 0.05 * stride, limb.side * (0.14 + 0.13 * windup + 0.03 * stride));
+    limb.elbow.rotation.x = lerp(-0.33 - 0.28 * strike, -1.35 + 0.20 * pump, stride);
   }
 }
-
 function sampleBall(t) {
   const travel = Math.max(0, t - kick);
-  const x = 0.174 + 0.535 * (1 - Math.exp(-travel / 1.35));
+  const x = 0.174 + 0.553 * (1 - Math.exp(-travel / 1.10))
+    + 0.056 * smoothstep(t, secondBounce, 4.35);
   function hop(elapsed, length) {
     return 1.25 * elapsed * (length - elapsed);
   }
@@ -415,7 +504,7 @@ function sampleBall(t) {
   if (t >= firstBounce && t < secondBounce) lift = hop(t - firstBounce, secondBounce - firstBounce);
   ball.position.set(x, ground + ballRadius + lift, 0.095 + Math.max(0, x - 0.174) * 0.075);
   ball.rotation.set(0.12 * Math.sin((x - 0.174) * 7), 0, -(x - 0.174) / ballRadius);
-  ball.scale.setScalar(0.001 + 0.999 * smoothstep(t, 0, 0.27) * (1 - smoothstep(t, 6.21, 6.70)));
+  ball.scale.setScalar(0.001 + 0.999 * smoothstep(t, 0, 0.27) * (1 - smoothstep(t, dissolveEnd + 0.14, dissolveEnd + 0.66)));
 }
 
 const targets = [
@@ -423,7 +512,7 @@ const targets = [
   ...[torso, head, ponytail, ...limbs.flatMap(limb => [limb.hip, limb.knee, limb.shoe, limb.shoulder, limb.elbow])]
     .map(item => [item, 'quaternion']),
 ];
-const frameCount = Math.ceil(duration * 36);
+const frameCount = Math.ceil(duration * 60);
 const times = [...new Set([
   ...Array.from({ length: frameCount + 1 }, (_, frame) => frame * duration / frameCount), kick, firstBounce, secondBounce,
 ])].sort((a, b) => a - b);
