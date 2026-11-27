@@ -8,7 +8,7 @@ globalThis.FileReader = class {
   async readAsArrayBuffer(blob) { this.result = await blob.arrayBuffer(); this.onloadend(); }
 };
 
-const { clamp, lerp, smoothstep } = THREE.MathUtils;
+const { clamp, smoothstep } = THREE.MathUtils;
 const TAU = Math.PI * 2;
 const duration = 7.65;
 const kick = 1.30;
@@ -30,14 +30,10 @@ rig.name = 'Girl';
 root.add(rig);
 
 const paint = (name, color, roughness = 0.74) => new THREE.MeshStandardMaterial({ name, color, roughness });
-const yellow = paint('Mustard fleece', 0xf2ae31);
 const rib = paint('Mustard seams', 0xcd801e);
-const denim = paint('Blue trousers', 0x263b58);
-const seam = paint('Blue cuffs', 0x1b283a);
-const skin = paint('Warm skin', 0xe7a575);
-const blush = paint('Cheek', 0xd37a60);
+const skin = paint('Warm skin', 0xe1ad8d);
+const blush = paint('Cheek', 0xae7563);
 const hair = paint('Chestnut hair', 0x47291e, 0.58);
-const highlight = paint('Chestnut highlights', 0x623727);
 const cream = paint('Canvas and laces', 0xeee1c3);
 const coral = paint('Coral footwear and hair tie', 0xdd634e);
 const dark = paint('Eyes and eyebrows', 0x25202a, 0.41);
@@ -72,64 +68,257 @@ function stroke(parent, material, points, width) {
   return mesh(parent, new THREE.TubeGeometry(path, 12, width, 5, false), material);
 }
 
-const torso = group(rig, 'Torso', 0, 0.012, 0);
-oval(rig, denim, 0, 0.005, 0, 0.059, 0.032, 0.042);
-oval(torso, yellow, 0, 0.068, 0.003, 0.065, 0.083, 0.045);
-oval(torso, rib, 0, 0.008, 0.008, 0.060, 0.016, 0.043);
-oval(torso, yellow, 0, 0.127, -0.033, 0.052, 0.045, 0.046);
-oval(torso, rib, 0, 0.052, 0.041, 0.033, 0.017, 0.006);
-oval(torso, skin, 0, 0.147, 0.008, 0.025, 0.028, 0.025);
-for (const side of [-1, 1]) {
-  stroke(torso, cream, [[side * 0.015, 0.121, 0.041], [side * 0.018, 0.098, 0.049],
-    [side * 0.020, 0.076, 0.049]], 0.0017);
+// The profiles define a continuous surface for each piece of clothing.
+function rings(rows, segments, sample, reverse = false) {
+  const positions = [];
+  const colors = [];
+  const indices = [];
+  rows.forEach((row, ring) => {
+    for (let j = 0; j < segments; j++) {
+      const [x, y, z, color] = sample(row, TAU * j / segments);
+      positions.push(x, y, z);
+      colors.push(color.r, color.g, color.b);
+      if (!ring) continue;
+      const a = (ring - 1) * segments + j;
+      const b = (ring - 1) * segments + (j + 1) % segments;
+      const c = ring * segments + j;
+      const d = ring * segments + (j + 1) % segments;
+      if (reverse) indices.push(a, c, b, b, c, d);
+      else indices.push(a, b, c, b, d, c);
+    }
+  });
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return geometry;
 }
 
-const head = group(torso, 'Head', 0, 0.182, 0.009);
-oval(head, skin, 0, 0.025, 0.005, 0.050, 0.056, 0.047);
-const cap = mesh(head, new THREE.SphereGeometry(1, 24, 16, 0, TAU, 0, 1.79), hair);
-cap.position.set(0, 0.035, -0.007);
-cap.scale.set(0.054, 0.053, 0.050);
-oval(head, skin, 0, 0.016, 0.050, 0.007, 0.007, 0.011);
-const bangs = oval(head, highlight, -0.017, 0.058, 0.031, 0.033, 0.014, 0.022);
-bangs.rotation.z = -0.42;
-oval(head, hair, 0.034, 0.042, -0.005, 0.022, 0.042, 0.035);
-stroke(head, blush, [[-0.010, -0.004, 0.048], [0, -0.007, 0.051], [0.011, -0.003, 0.049]], 0.0016);
-for (const side of [-1, 1]) {
-  oval(head, skin, side * 0.047, 0.017, 0.002, 0.011, 0.013, 0.009);
-  oval(head, dark, side * 0.019, 0.025, 0.048, 0.0043, 0.0054, 0.0026);
-  oval(head, cream, side * 0.019 - 0.0008, 0.027, 0.0502, 0.00125, 0.0013, 0.0008);
-  oval(head, blush, side * 0.029, 0.010, 0.043, 0.007, 0.004, 0.0025);
-  stroke(head, hair, [[side * 0.013, 0.038, 0.047], [side * 0.020, 0.041, 0.047],
-    [side * 0.025, 0.038, 0.046]], 0.0016);
+const fleeceTone = new THREE.Color(0xdca344);
+const denimTone = new THREE.Color(0x34495e);
+const complexion = new THREE.Color(0xe8b394);
+const cheekTint = new THREE.Color(0xc17f70);
+const hairTone = new THREE.Color(0x473025);
+const sneakerTone = new THREE.Color(0xb9503e);
+const material = (name, roughness) => new THREE.MeshStandardMaterial({ name, vertexColors: true, roughness });
+const fleeceMaterial = material('Fleece with cloth shading', 0.93);
+const denimMaterial = material('Denim with cloth shading', 0.94);
+const faceMaterial = material('Face and complexion', 0.86);
+const hairMaterial = material('Chestnut strands', 0.61);
+const shoeMaterial = material('Sneaker fabric', 0.87);
+const sclera = paint('Eye whites', 0xe7dfd4, 0.53);
+const iris = paint('Brown iris', 0x533324, 0.46);
+const lip = paint('Lip shade', 0xa86055, 0.83);
+const lining = paint('Hood lining', 0x9f681f, 0.89);
+
+function clothColor(tone, y, angle) {
+  const fold = 0.045 * Math.sin(83 * y + 3.2 * Math.sin(angle * 2)) * Math.sin(angle * 3);
+  const weave = 0.018 * Math.cos(190 * y + angle * 11);
+  return tone.clone().multiplyScalar(0.96 + fold + weave);
 }
-const ponytail = group(head, 'Ponytail', 0, 0.043, -0.046);
-oval(ponytail, coral, 0, 0.002, -0.006, 0.013, 0.014, 0.009);
-oval(ponytail, hair, 0, -0.005, -0.029, 0.020, 0.022, 0.036).rotation.x = 0.24;
-oval(ponytail, highlight, -0.003, -0.017, -0.057, 0.017, 0.017, 0.031).rotation.x = 0.40;
-oval(ponytail, hair, -0.007, -0.031, -0.080, 0.012, 0.012, 0.025).rotation.x = 0.63;
+
+function garment(parent, rows, tone, clothMaterial) {
+  return mesh(parent, rings(rows, 40, ([y, rx, rz, cz], angle) => {
+    const pressure = 1 + 0.035 * Math.sin(angle * 3 + y * 57) + 0.018 * Math.cos(angle * 6 - y * 30);
+    return [rx * Math.sin(angle) * pressure, y, cz + rz * Math.cos(angle) * pressure, clothColor(tone, y, angle)];
+  }), clothMaterial);
+}
+
+const torso = group(rig, 'Torso', 0, 0.012, 0);
+garment(rig, [
+  [-0.029, 0.035, 0.026, 0], [-0.020, 0.050, 0.037, 0], [-0.008, 0.056, 0.041, -0.004],
+  [0.014, 0.054, 0.036, -0.001], [0.024, 0.046, 0.030, 0.002],
+], denimTone, denimMaterial);
+garment(torso, [
+  [-0.006, 0.049, 0.034, 0.002], [-0.001, 0.055, 0.040, 0.002],
+  [0.012, 0.053, 0.039, 0.003], [0.031, 0.055, 0.041, 0.003],
+  [0.054, 0.055, 0.041, 0.006], [0.082, 0.055, 0.038, 0.003],
+  [0.103, 0.060, 0.035, 0.001], [0.120, 0.054, 0.032, -0.003],
+  [0.136, 0.031, 0.026, 0.002], [0.143, 0.021, 0.020, 0.007],
+], fleeceTone, fleeceMaterial);
+garment(torso, [
+  [0.096, 0.019, 0.017, -0.026], [0.107, 0.036, 0.026, -0.031],
+  [0.122, 0.043, 0.027, -0.035], [0.142, 0.040, 0.023, -0.034],
+  [0.149, 0.029, 0.017, -0.027], [0.151, 0.018, 0.011, -0.022],
+], fleeceTone, fleeceMaterial);
+stroke(torso, lining, [[-0.028, 0.129, 0.011], [-0.020, 0.119, 0.028],
+  [0, 0.112, 0.034], [0.020, 0.120, 0.028], [0.028, 0.129, 0.011]], 0.0020);
+oval(torso, skin, 0, 0.146, 0.007, 0.021, 0.025, 0.020);
+for (const side of [-1, 1]) {
+  stroke(torso, cream, [[side * 0.010, 0.121, 0.036], [side * 0.014, 0.101, 0.044],
+    [side * 0.017, 0.085, 0.044]], 0.0011);
+  stroke(torso, rib, [[side * 0.025, 0.050, 0.044], [side * 0.030, 0.038, 0.044],
+    [side * 0.031, 0.030, 0.043]], 0.0012);
+}
+
+const head = group(torso, 'Head', 0, 0.178, 0.009);
+const skull = [
+  [-0.030, 0.003, 0.008, 0.015], [-0.026, 0.018, 0.016, 0.011],
+  [-0.021, 0.029, 0.025, 0.007], [-0.013, 0.036, 0.032, 0.005],
+  [-0.003, 0.042, 0.037, 0.004], [0.010, 0.047, 0.040, 0.003],
+  [0.023, 0.047, 0.039, 0.002], [0.034, 0.045, 0.039, 0.001],
+  [0.046, 0.044, 0.039, -0.002], [0.058, 0.041, 0.038, -0.005],
+  [0.069, 0.034, 0.030, -0.007], [0.077, 0.022, 0.021, -0.008],
+  [0.082, 0.004, 0.005, -0.008],
+];
+mesh(head, rings(skull, 60, ([y, rx, rz, cz], angle) => {
+  const front = Math.max(0, Math.cos(angle));
+  const side = Math.abs(Math.sin(angle));
+  const cheek = Math.exp(-Math.pow((y - 0.008) / 0.012, 2)) * front * side;
+  const contour = 0.0026 * front * side * Math.exp(-Math.pow((y - 0.012) / 0.017, 2));
+  return [rx * Math.sin(angle), y, cz + (rz + contour) * Math.cos(angle),
+    complexion.clone().lerp(cheekTint, 0.37 * cheek).multiplyScalar(0.975 + 0.018 * Math.sin(y * 94 + angle * 5))];
+}), faceMaterial);
+
+const hairline = Array.from({ length: 33 }, (_, i) => [1 - i / 32]);
+mesh(head, rings(hairline, 80, ([fromCrown], angle) => {
+  const front = (1 + Math.cos(angle)) / 2;
+  const maxAngle = 2.20 - front * 1.22 + 0.12 * front * Math.sin(angle * 2 + 0.8);
+  const latitude = Math.max(0.002, fromCrown * maxAngle);
+  const swirl = angle * 21 + 9 * fromCrown + 1.1 * Math.sin(angle * 2);
+  const ring = Math.sin(latitude) * (1 + 0.021 * Math.cos(swirl));
+  return [0.052 * ring * Math.sin(angle), 0.035 + 0.054 * Math.cos(latitude),
+    -0.006 + 0.051 * ring * Math.cos(angle), hairTone.clone().multiplyScalar(0.93 + 0.11 * Math.cos(swirl))];
+}), hairMaterial);
+
+oval(head, skin, 0, 0.004, 0.042, 0.0067, 0.0080, 0.0078);
+oval(head, skin, 0, 0.013, 0.042, 0.0039, 0.010, 0.0050);
+stroke(head, lip, [[-0.0095, -0.008, 0.0395], [-0.003, -0.0095, 0.041],
+  [0.005, -0.009, 0.041], [0.010, -0.007, 0.041]], 0.0010);
+for (const side of [-1, 1]) {
+  const ear = oval(head, skin, side * 0.044, 0.011, -0.004, 0.0067, 0.0118, 0.0071);
+  ear.rotation.z = side * -0.19;
+  oval(head, blush, side * 0.049, 0.011, -0.001, 0.0021, 0.0063, 0.0035);
+  const eye = group(head, 'Eye' + side, side * 0.020, 0.025, 0.0376);
+  eye.rotation.y = side * 0.40;
+  oval(eye, sclera, 0, 0, 0, 0.0084, 0.0045, 0.0034);
+  oval(eye, iris, side * -0.0006, -0.0001, 0.0030, 0.0034, 0.0035, 0.00145);
+  oval(eye, dark, side * -0.0006, -0.0001, 0.0041, 0.00185, 0.0021, 0.0007);
+  oval(eye, cream, -0.0017, 0.00155, 0.0048, 0.00085, 0.0008, 0.0004);
+  stroke(eye, hair, [[-0.0081, 0.0010, 0.001], [-0.0041, 0.0042, 0.0024],
+    [0.0024, 0.00435, 0.0026], [0.0078, 0.0016, 0.001]], 0.00083);
+  stroke(head, hair, [[side * 0.011, 0.0355, 0.041], [side * 0.018, 0.0385, 0.040],
+    [side * 0.025, 0.0374, 0.0354], [side * 0.0285, 0.035, 0.0335]], 0.0014);
+}
+
+const ponytail = group(head, 'Ponytail', 0, 0.042, -0.049);
+oval(ponytail, coral, 0, 0.001, -0.007, 0.011, 0.012, 0.008);
+const ponyPath = new THREE.CatmullRomCurve3([
+  [0, 0, 0], [0, 0.005, -0.017], [-0.005, 0.001, -0.034],
+  [-0.010, -0.013, -0.057], [-0.013, -0.033, -0.079], [-0.011, -0.040, -0.106],
+].map(p => new THREE.Vector3(...p)));
+const tailSegments = 32;
+const tailRadial = 22;
+const tailGeometry = new THREE.TubeGeometry(ponyPath, tailSegments, 1, tailRadial, false);
+const tailPosition = tailGeometry.attributes.position;
+const tailColors = [];
+for (let i = 0; i <= tailSegments; i++) {
+  const t = i / tailSegments;
+  const center = ponyPath.getPointAt(t);
+  const width = 0.00045 + (0.010 + 0.019 * Math.sin(Math.PI * t)) * (1 - t) ** 0.83;
+  for (let j = 0; j <= tailRadial; j++) {
+    const vertex = i * (tailRadial + 1) + j;
+    const stripe = Math.cos(TAU * j / tailRadial * 8 + t * 5.2);
+    const point = new THREE.Vector3().fromBufferAttribute(tailPosition, vertex).sub(center)
+      .multiplyScalar(width * (1 + 0.06 * stripe)).add(center);
+    tailPosition.setXYZ(vertex, point.x, point.y, point.z);
+    const color = hairTone.clone().multiplyScalar(0.98 + 0.14 * stripe);
+    tailColors.push(color.r, color.g, color.b);
+  }
+}
+tailGeometry.setAttribute('color', new THREE.Float32BufferAttribute(tailColors, 3));
+tailGeometry.computeVertexNormals();
+mesh(ponytail, tailGeometry, hairMaterial);
+
+function bone(parent, name, x, y, z) {
+  const joint = new THREE.Bone();
+  joint.name = name;
+  joint.position.set(x, y, z);
+  parent.add(joint);
+  return joint;
+}
+
+function skinnedCloth(parent, upper, lower, hinge, rows, tone, clothMaterial) {
+  const segments = 32;
+  const geometry = rings(rows, segments, ([length, rx, rz, cz], angle) => {
+    const wrinkle = 1 + 0.035 * Math.cos(93 * length + 3 * Math.sin(angle)) + 0.025 * Math.sin(angle * 5 + 35 * length);
+    return [
+      upper.position.x + Math.sin(angle) * rx * wrinkle,
+      upper.position.y - length,
+      upper.position.z + cz + Math.cos(angle) * rz * wrinkle,
+      clothColor(tone, length, angle),
+    ];
+  }, true);
+  const indices = [];
+  const weights = [];
+  for (const [length] of rows) {
+    const lowerWeight = smoothstep(length, hinge - 0.024, hinge + 0.025);
+    for (let j = 0; j < segments; j++) {
+      indices.push(0, 1, 0, 0);
+      weights.push(1 - lowerWeight, lowerWeight, 0, 0);
+    }
+  }
+  geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(indices, 4));
+  geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(weights, 4));
+  const item = new THREE.SkinnedMesh(geometry, clothMaterial);
+  item.frustumCulled = false;
+  parent.add(item);
+  root.updateMatrixWorld(true);
+  item.bind(new THREE.Skeleton([upper, lower]));
+}
+
+function makeSneaker(shoe) {
+  const upper = [
+    [-0.024, 0.001, 0.003, -0.010], [-0.018, 0.013, 0.010, -0.003],
+    [-0.006, 0.016, 0.014, -0.001], [0.011, 0.018, 0.017, -0.002],
+    [0.029, 0.020, 0.013, -0.004], [0.045, 0.019, 0.009, -0.007],
+    [0.054, 0.014, 0.006, -0.009], [0.057, 0.002, 0.003, -0.010],
+  ];
+  const upperMesh = rings(upper, 28, ([z, rx, ry, y], angle) => [
+    rx * Math.sin(angle), y + ry * Math.cos(angle), z,
+    sneakerTone.clone().multiplyScalar(0.93 + 0.10 * Math.max(0, Math.cos(angle))),
+  ], true);
+  mesh(shoe, upperMesh, shoeMaterial);
+  mesh(shoe, rings(upper, 28, ([z, rx], angle) => [
+    rx * 1.07 * Math.sin(angle), -0.021 + 0.0034 * Math.cos(angle), z,
+    new THREE.Color(0xe0d9c8),
+  ], true), shoeMaterial);
+  oval(shoe, cream, 0, 0.013, 0.001, 0.014, 0.018, 0.014);
+  for (let i = 0; i < 3; i++) {
+    const z = 0.008 + i * 0.0085;
+    stroke(shoe, cream, [[-0.009, 0.010, z - 0.002], [0, 0.014 - i * 0.001, z],
+      [0.009, 0.010 - i * 0.001, z + 0.002]], 0.0009);
+  }
+}
 
 const limbs = [-1, 1].map(side => {
   const suffix = side < 0 ? 'Left' : 'Right';
-  const hip = group(rig, 'Hip' + suffix, side * 0.033, 0, 0);
-  oval(hip, denim, 0, -0.053, 0, 0.027, 0.066, 0.028);
-  const knee = group(hip, 'Knee' + suffix, 0, -upperLeg, 0);
-  oval(knee, denim, 0, -0.044, 0.004, 0.025, 0.059, 0.025);
-  oval(knee, seam, 0, -0.087, 0.004, 0.023, 0.011, 0.024);
+  const hip = bone(rig, 'Hip' + suffix, side * 0.030, 0, 0);
+  const knee = bone(hip, 'Knee' + suffix, 0, -upperLeg, 0);
+  skinnedCloth(rig, hip, knee, upperLeg, [
+    [-0.020, 0.025, 0.028, -0.003], [-0.003, 0.030, 0.031, 0],
+    [0.021, 0.028, 0.030, -0.001], [0.046, 0.025, 0.027, -0.001],
+    [0.076, 0.023, 0.024, 0.001], [0.096, 0.021, 0.022, 0.002],
+    [0.113, 0.021, 0.022, 0.003], [0.128, 0.021, 0.022, 0.003],
+    [0.149, 0.021, 0.022, 0.002], [0.173, 0.018, 0.018, 0.001],
+    [0.195, 0.017, 0.016, 0.002], [0.205, 0.017, 0.015, 0.002],
+  ], denimTone, denimMaterial);
   const shoe = group(knee, 'Shoe' + suffix, 0, -lowerLeg, 0);
-  oval(shoe, cream, 0, 0.013, 0.002, 0.017, 0.021, 0.017);
-  oval(shoe, cream, 0, -0.017, 0.020, 0.024, 0.007, 0.043);
-  oval(shoe, coral, 0, -0.008, 0.019, 0.023, 0.014, 0.041);
-  for (let lace = 0; lace < 2; lace++) {
-    oval(shoe, cream, 0, 0.004, 0.018 + lace * 0.009, 0.013, 0.0015, 0.0025).rotation.y = 0.18;
-  }
+  makeSneaker(shoe);
 
-  const shoulder = group(torso, 'Shoulder' + suffix, side * 0.054, 0.111, 0);
-  oval(shoulder, yellow, 0, -0.028, 0, 0.022, 0.037, 0.022);
-  const elbow = group(shoulder, 'Elbow' + suffix, 0, -0.057, 0);
-  oval(elbow, yellow, 0, -0.026, 0, 0.018, 0.033, 0.020);
-  oval(elbow, rib, 0, -0.050, 0, 0.017, 0.011, 0.017);
-  oval(elbow, skin, 0, -0.065, 0.001, 0.016, 0.018, 0.014);
-  oval(elbow, skin, side * 0.009, -0.062, 0.008, 0.008, 0.010, 0.007);
+  const shoulder = bone(torso, 'Shoulder' + suffix, side * 0.052, 0.109, 0);
+  const elbow = bone(shoulder, 'Elbow' + suffix, 0, -0.057, 0);
+  skinnedCloth(torso, shoulder, elbow, 0.057, [
+    [-0.015, 0.017, 0.018, 0], [-0.005, 0.021, 0.021, 0],
+    [0.010, 0.021, 0.021, 0], [0.030, 0.019, 0.020, 0.002],
+    [0.048, 0.017, 0.018, 0.003], [0.062, 0.017, 0.019, 0.004],
+    [0.079, 0.017, 0.018, 0.003], [0.096, 0.015, 0.015, 0.002],
+    [0.111, 0.013, 0.013, 0.002], [0.115, 0.012, 0.013, 0.002],
+  ], fleeceTone, fleeceMaterial);
+  oval(elbow, skin, 0, -0.066, 0.002, 0.012, 0.016, 0.010);
+  oval(elbow, skin, side * -0.006, -0.065, 0.008, 0.005, 0.009, 0.006);
+  stroke(elbow, blush, [[-0.007, -0.071, 0.010], [0, -0.074, 0.012], [0.006, -0.073, 0.010]], 0.0006);
   return { side, hip, knee, shoe, shoulder, elbow };
 });
 
@@ -194,7 +383,7 @@ function sampleGirl(t) {
   torso.rotation.x = 0.10 + 0.20 * stride - 0.17 * windup + 0.10 * strike;
   torso.rotation.z = stride * Math.sin(gait) * 0.037;
   head.rotation.x = 0.12 * strike - 0.08 * stride;
-  head.rotation.y = -0.12 + 0.15 * strike;
+  head.rotation.y = -0.26 + 0.19 * strike + 0.06 * stride;
   ponytail.rotation.x = -0.08 + 0.30 * stride * Math.sin(gait * 2 + 1.0) + strike * 0.31;
   ponytail.rotation.z = Math.sin(gait) * 0.27 * stride;
 
@@ -247,6 +436,7 @@ times.forEach((t, frame) => {
   sampleBall(t);
   targets.forEach(([item, field], i) => { values[i].push(...item[field].toArray()); });
   if (frame % 5 === 0 || frame === times.length - 1) {
+    root.updateMatrixWorld(true);
     bounds.setFromObject(rig, true).union(movingBounds.setFromObject(ball, true));
     bounds.expandByScalar(0.012);
     envelope.push([...bounds.min.toArray(), ...bounds.max.toArray()].map(value => Number(value.toFixed(4))));

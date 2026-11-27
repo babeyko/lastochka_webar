@@ -36,14 +36,15 @@ function prepareDissolve(girl) {
   const materials = new Set();
   girl.traverse(node => {
     if (node.isMesh) materials.add(node.material);
+    if (node.isSkinnedMesh) node.frustumCulled = false;
   });
   for (const material of materials) {
-    material.customProgramCacheKey = () => 'courtyard-dissolve';
+    material.customProgramCacheKey = () => 'courtyard-skinned-dissolve';
     material.onBeforeCompile = shader => {
       shader.uniforms.dissolveProgress = progress;
       shader.uniforms.actorWorldInverse = inverse;
       shader.vertexShader = 'uniform mat4 actorWorldInverse;\nvarying vec3 dissolveCoord;\n' + shader.vertexShader
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\n' +
+        .replace('#include <skinning_vertex>', '#include <skinning_vertex>\n' +
           'dissolveCoord = (actorWorldInverse * modelMatrix * vec4(transformed, 1.0)).xyz;');
       shader.fragmentShader = 'uniform float dissolveProgress;\nvarying vec3 dissolveCoord;\n' + shader.fragmentShader
         .replace('#include <clipping_planes_fragment>', [
