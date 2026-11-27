@@ -48,7 +48,7 @@ async function asset(path, signal) {
 }
 
 async function loadFlight(context) {
-  const buffer = await asset('./assets/swallow.glb?v=flyby', context.signal);
+  const buffer = await asset('./assets/swallow.glb?v=wide-turn', context.signal);
   const { scene, animations } = await new GLTFLoader().parseAsync(buffer, '');
   const mixer = new THREE.AnimationMixer(scene);
   context.onClose(() => {
@@ -138,7 +138,7 @@ previewButton.addEventListener('click', async () => {
     const anchor = new THREE.Group();
     anchor.position.set((mural.left + mural.width / 2) / facade.width - 0.5,
       (facade.height / 2 - mural.top - mural.height / 2) / facade.width, 0);
-    anchor.rotation.x = 0.58;
+    anchor.rotation.x = 0.49;
     anchor.scale.setScalar(mural.width / facade.width);
     anchor.scale.multiplyScalar(fitFlightToFrame(anchor, camera, flight.envelope));
     anchor.add(flight.model);
@@ -187,12 +187,12 @@ function fitFlightToFrame(anchor, camera, envelope) {
     // The bird can brush the edges during the pass while its center stays in the shot.
     center.set((left + right) / 2, (bottom + top) / 2, (back + front) / 2)
       .multiplyScalar(scale).applyMatrix4(anchor.matrix).project(camera);
-    if (Math.abs(center.x) > 0.92 || Math.abs(center.y) > 0.92) return false;
+    if (Math.abs(center.x) > 0.94 || Math.abs(center.y) > 0.94) return false;
     for (const x of [left, right]) {
       for (const y of [bottom, top]) {
         for (const z of [back, front]) {
           corner.set(x, y, z).multiplyScalar(scale).applyMatrix4(anchor.matrix).project(camera);
-          if (Math.abs(corner.x) > 1.16 || Math.abs(corner.y) > 1.16 || Math.abs(corner.z) > 1) return false;
+          if (Math.abs(corner.x) > 1.24 || Math.abs(corner.y) > 1.24 || Math.abs(corner.z) > 1) return false;
         }
       }
     }

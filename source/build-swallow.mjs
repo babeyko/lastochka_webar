@@ -184,31 +184,36 @@ const wings = [-1, 1].map(side => {
   return pivot;
 });
 
-const duration = 8;
-const times = Array.from({ length: duration * 48 + 1 }, (_, index) => index / 48);
+const duration = 11.2;
+const times = Array.from({ length: Math.ceil(duration * 48) + 1 }, (_, index) => Math.min(index / 48, duration));
 const axisX = new THREE.Vector3(1, 0, 0);
 const towardViewer = new THREE.Vector3(0, 0, 1);
 
-function path(t) {
-  const phase = TAU * t / duration;
-  const radius = 0.24 + 0.76 * smoothstep(t, 0, 1.15) * (1 - smoothstep(t, 6.6, duration));
-  const flyby = smoothstep(t, 2.15, 3.8) * (1 - smoothstep(t, 4.2, 5.95));
-  const elevation = Math.cos(phase);
+function flightPhase(time) {
+  // The outbound sweep is quicker so the turn back takes more of the clip.
+  const linear = TAU * time / duration;
+  return linear + 0.29 * (1 - Math.cos(linear));
+}
+
+function path(time) {
+  const phase = flightPhase(time);
+  const side = Math.sin(phase);
+  const high = Math.cos(phase);
+  const foreground = ((1 - high) / 2) ** 2;
   return new THREE.Vector3(
-    1.11 * radius * Math.sin(phase),
-    -0.068 + radius * (0.55 * elevation - 0.10 * Math.max(0, elevation) ** 2) + 0.04 * flyby,
-    0.026 + 0.13 * smoothstep(t, 0, 1.4) * (1 - smoothstep(t, 6.5, duration))
-      + 0.046 * radius * (1 - Math.cos(phase)) + 0.45 * flyby
+    1.42 * side,
+    -0.27 + 0.55 * high + 0.055 * side + 0.06 * foreground,
+    0.028 + 0.69 * foreground
   );
 }
 
 function bodyRotation(t) {
-  const phase = TAU * t / duration;
-  const forward = path(t + 0.01).sub(path(t - 0.01)).normalize();
+  const phase = flightPhase(t);
+  const forward = path(t + 0.16).sub(path(t - 0.16)).normalize();
   const across = new THREE.Vector3().crossVectors(towardViewer, forward).normalize();
   const up = new THREE.Vector3().crossVectors(forward, across);
   const takeoffBank = 0.46 * smoothstep(t, 0, 0.56) * (1 - smoothstep(t, 1.26, 2.14));
-  const bank = 1.32 + 0.70 * Math.sin(phase - 1.4) + takeoffBank;
+  const bank = 1.29 + 0.53 * Math.sin(phase - 1.4) + takeoffBank;
   return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(forward, across, up))
     .multiply(new THREE.Quaternion().setFromAxisAngle(axisX, bank));
 }
@@ -232,8 +237,11 @@ function rotationTrack(object, sample) {
 
 const clip = new THREE.AnimationClip('Flight', duration, [
   new THREE.VectorKeyframeTrack('Swallow.position', times, times.flatMap(t => path(t).toArray())),
-  new THREE.VectorKeyframeTrack('Swallow.scale', times, times.flatMap(t =>
-    Array(3).fill(0.006 + 1.414 * smoothstep(t, 0, 1.10) * (1 - smoothstep(t, 7.1, duration))))),
+  new THREE.VectorKeyframeTrack('Swallow.scale', times, times.flatMap(t => {
+    const foreground = ((1 - Math.cos(flightPhase(t))) / 2) ** 2;
+    const visibility = smoothstep(t, 0, 1.18) * (1 - smoothstep(t, duration - 1.15, duration));
+    return Array(3).fill(0.006 + (1.59 + 0.36 * foreground + 0.21 * foreground ** 2) * visibility);
+  })),
   rotationTrack(bird, bodyRotation),
   ...wings.map((wing, index) => rotationTrack(wing, t => {
     const side = index === 0 ? -1 : 1;
@@ -250,8 +258,8 @@ const mixer = new THREE.AnimationMixer(root);
 const action = mixer.clipAction(clip).play();
 const box = new THREE.Box3();
 // Store sampled bounds so AR can fit the entire flight into the view at takeoff.
-root.userData.flightEnvelope = Array.from({ length: duration * 8 + 1 }, (_, frame) => {
-  mixer.setTime(frame / 8);
+root.userData.flightEnvelope = Array.from({ length: Math.ceil(duration * 8) + 1 }, (_, frame) => {
+  mixer.setTime(Math.min(frame / 8, duration));
   box.setFromObject(bird, true).expandByScalar(0.018);
   return [...box.min.toArray(), ...box.max.toArray()].map(value => Number(value.toFixed(4)));
 });
