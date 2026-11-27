@@ -137,58 +137,47 @@ garment(torso, [
   [0.103, 0.060, 0.035, 0.001], [0.120, 0.054, 0.032, -0.003],
   [0.136, 0.031, 0.026, 0.002], [0.143, 0.021, 0.020, 0.007],
 ], fleeceTone, fleeceMaterial);
-const hoodEdge = paint('Dark trim on the folded hood', 0x303846, 0.91);
-const hoodSeam = paint('Ochre stitching on the hood', 0xad7429, 0.93);
-const collarCenter = new THREE.Vector3(0, 0.093, -0.035);
+const hoodEdge = paint('Trim on the folded hood', 0x343947, 0.91);
+const hoodStitch = paint('Hood seam', 0xab742c, 0.93);
+const hoodProfile = [
+  [0.059, 0.004, 0.001], [0.067, 0.017, 0.007], [0.077, 0.028, 0.012],
+  [0.089, 0.035, 0.016], [0.100, 0.038, 0.016], [0.111, 0.037, 0.013],
+  [0.121, 0.033, 0.009], [0.130, 0.024, 0.005], [0.135, 0.018, 0.001],
+];
 
-function hoodRim(angle) {
-  const front = 0.5 + 0.5 * Math.cos(angle);
-  return new THREE.Vector3(
-    0.045 * Math.sin(angle) * (0.94 + 0.06 * Math.cos(2 * angle + 0.14)),
-    0.120 + 0.001 * front + 0.0024 * Math.sin(2 * angle + 0.45),
-    -0.029 + 0.045 * Math.cos(angle),
-  );
+// The front of the folded hood meets the sweatshirt. Its rear follows the upper back.
+function hoodPoint(y, width, fabricDepth, angle, detailLift = 0) {
+  const front = Math.cos(angle);
+  const x = width * Math.sin(angle);
+  const shoulderWidth = lerp(0.061, 0.039, smoothstep(y, 0.110, 0.136));
+  const backDepth = lerp(0.038, 0.026, smoothstep(y, 0.109, 0.135));
+  const shirtBack = -backDepth * Math.sqrt(1 - (x / shoulderWidth) ** 2);
+  const clothFold = 1 + 0.09 * Math.cos(angle * 3 + 73 * y);
+  const z = shirtBack + 0.004 + front * (front > 0 ? 0.006 : fabricDepth * clothFold) - detailLift;
+  return [x, y, z];
 }
 
-function hoodPoint(t, angle, inside) {
-  const rim = hoodRim(angle);
-  const rear = 0.5 - 0.5 * Math.cos(angle);
-  const fold = Math.sin(Math.PI * t);
-  const spread = inside ? t : t + 0.22 * fold;
-  const point = collarCenter.clone().lerp(rim, spread);
-  point.y = lerp(collarCenter.y, rim.y, t)
-    + fold * (inside ? 0.002 * Math.sin(4 * angle) : -0.012 + 0.0030 * Math.cos(angle * 3));
-  point.z -= fold * rear * (inside ? 0.005 : 0.017);
-  return point;
-}
+const foldedHood = rings(hoodProfile, 42, ([y, width, depth], angle) => {
+  const color = clothColor(fleeceTone, y, angle).multiplyScalar(0.98 + 0.045 * Math.sin(3 * angle + 45 * y));
+  return [...hoodPoint(y, width, depth, angle), color];
+});
+mesh(torso, foldedHood, fleeceMaterial);
 
-const hoodRows = Array.from({ length: 25 }, (_, row) => [Math.max(0.001, row / 24)]);
-for (const inside of [false, true]) {
-  const surface = rings(hoodRows, 48, ([t], angle) => {
-    const point = hoodPoint(t, angle, inside);
-    const tone = clothColor(fleeceTone, point.y, angle)
-      .multiplyScalar(inside ? 0.64 + 0.26 * t : 0.99 + 0.06 * Math.cos(angle * 2 + 4 * t));
-    return [...point.toArray(), tone];
-  }, inside);
-  mesh(torso, surface, fleeceMaterial);
-}
-
-const rimPath = new THREE.CatmullRomCurve3(
-  Array.from({ length: 48 }, (_, index) => hoodRim(TAU * index / 48)), true
-);
-mesh(torso, new THREE.TubeGeometry(rimPath, 72, 0.0020, 7, true), hoodEdge);
-
-for (const side of [-1, 1]) {
-  const foldPoints = Array.from({ length: 12 }, (_, index) => {
-    const u = index / 11;
-    const angle = side * (2.77 - 1.31 * u);
-    const point = hoodPoint(0.69 + 0.10 * Math.sin(u * Math.PI), angle, false);
-    point.x += side * 0.0007;
-    point.z -= 0.0007;
-    return point.toArray();
+function foldPath(offset) {
+  return Array.from({ length: 21 }, (_, index) => {
+    const t = index / 20;
+    const y = 0.123 - 0.026 * Math.sin(Math.PI * t) + offset;
+    const high = hoodProfile.findIndex(row => row[0] >= y);
+    const low = hoodProfile[high - 1];
+    const next = hoodProfile[high];
+    const blend = (y - low[0]) / (next[0] - low[0]);
+    return hoodPoint(y, lerp(low[1], next[1], blend), lerp(low[2], next[2], blend),
+      Math.PI + (2 * t - 1) * 1.06, 0.0009);
   });
-  stroke(torso, hoodSeam, foldPoints, 0.00086);
 }
+
+stroke(torso, hoodEdge, foldPath(0), 0.00145);
+stroke(torso, hoodStitch, foldPath(-0.004), 0.00078);
 
 stroke(torso, lining, [[-0.028, 0.129, 0.011], [-0.020, 0.119, 0.028],
   [0, 0.112, 0.034], [0.020, 0.120, 0.028], [0.028, 0.129, 0.011]], 0.0020);
