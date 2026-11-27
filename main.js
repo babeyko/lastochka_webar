@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from './vendor/GLTFLoader.js';
+import { createCourtyardEffects } from './courtyard-effects.js?v=courtyard';
 
 const home = document.querySelector('#home');
 const homeStatus = document.querySelector('#home-status');
@@ -14,11 +15,11 @@ const video = document.querySelector('#camera');
 const previewSurface = document.querySelector('#preview-surface');
 
 const facade = { width: 1536, height: 1024 };
-const mural = { left: 476, top: 68, width: 564, height: 356 };
+const mural = { left: 398, top: 375, width: 827, height: 513 };
 const messages = {
   starting: 'Подключаем камеру…',
-  scanning: 'Поместите рисунок ласточки в центр кадра.',
-  tracking: 'Рисунок найден. Ласточка в полёте.',
+  scanning: 'Поместите рисунок с девочкой и мячом в центр кадра.',
+  tracking: 'Рисунок найден.',
 };
 
 let preview;
@@ -47,8 +48,8 @@ async function asset(path, signal) {
   return response.arrayBuffer();
 }
 
-async function loadFlight(context) {
-  const buffer = await asset('./assets/swallow.glb?v=wide-turn', context.signal);
+async function loadSequence(context) {
+  const buffer = await asset('./assets/kick-scene.glb?v=courtyard', context.signal);
   const { scene, animations } = await new GLTFLoader().parseAsync(buffer, '');
   const mixer = new THREE.AnimationMixer(scene);
   context.onClose(() => {
@@ -64,10 +65,27 @@ async function loadFlight(context) {
     resources.forEach(resource => resource.dispose());
   });
   context.signal.throwIfAborted();
-  const clip = animations.find(item => item.name === 'Flight');
-  if (!clip) throw new Error('Клип Flight отсутствует');
-  const envelope = scene.getObjectByName('SwallowInstallation')?.userData.flightEnvelope;
-  return { model: scene, mixer, action: mixer.clipAction(clip), envelope };
+  const clip = animations.find(item => item.name === 'KickAndChase');
+  if (!clip) throw new Error('Клип KickAndChase отсутствует');
+  const effects = createCourtyardEffects(scene, context.onClose);
+  const action = mixer.clipAction(clip).setLoop(THREE.LoopOnce, 1);
+  action.clampWhenFinished = true;
+  const envelope = scene.getObjectByName('KickScene')?.userData.flightEnvelope;
+  return {
+    model: scene, mixer, banner: effects.banner, envelope,
+    start() {
+      action.reset().play();
+      effects.setTime(0);
+    },
+    stop() {
+      action.stop();
+      effects.setTime(0);
+    },
+    update(delta) {
+      mixer.update(delta);
+      effects.setTime(action.time);
+    },
+  };
 }
 
 function makeView(context, parent, camera, fit) {
@@ -119,7 +137,7 @@ function endPreview() {
 
 previewButton.addEventListener('click', async () => {
   if (preview) {
-    endPreview();
+    (preview.onClick ?? endPreview)();
     return;
   }
   const context = session();
@@ -127,7 +145,7 @@ previewButton.addEventListener('click', async () => {
   previewButton.disabled = true;
   homeStatus.textContent = '';
   try {
-    const flight = await loadFlight(context);
+    const sequence = await loadSequence(context);
     const aspect = facade.width / facade.height;
     const distance = 1.0;
     const fieldOfView = 2 * Math.atan(0.5 / (aspect * distance));
@@ -138,14 +156,20 @@ previewButton.addEventListener('click', async () => {
     const anchor = new THREE.Group();
     anchor.position.set((mural.left + mural.width / 2) / facade.width - 0.5,
       (facade.height / 2 - mural.top - mural.height / 2) / facade.width, 0);
-    anchor.rotation.x = 0.49;
     anchor.scale.setScalar(mural.width / facade.width);
-    anchor.scale.multiplyScalar(fitFlightToFrame(anchor, camera, flight.envelope));
-    anchor.add(flight.model);
+    anchor.add(sequence.model, sequence.banner);
     view.scene.add(anchor);
-    flight.action.play();
-    view.play(delta => flight.mixer.update(delta));
-    previewButton.textContent = 'Остановить просмотр';
+    const begin = () => {
+      sequence.start();
+      context.onClick = endPreview;
+      previewButton.textContent = 'Остановить просмотр';
+    };
+    sequence.mixer.addEventListener('finished', () => {
+      context.onClick = begin;
+      previewButton.textContent = 'Повторить сцену';
+    });
+    begin();
+    view.play(sequence.update);
     previewButton.setAttribute('aria-pressed', 'true');
     previewButton.disabled = false;
   } catch (error) {
@@ -178,13 +202,13 @@ function cameraError(error) {
   }
 }
 
-function fitFlightToFrame(anchor, camera, envelope) {
+function fitSequenceToFrame(anchor, camera, envelope) {
   if (!envelope?.length) return 1;
   anchor.updateMatrix();
   const corner = new THREE.Vector3();
   const center = new THREE.Vector3();
   const fits = scale => envelope.every(([left, bottom, back, right, top, front]) => {
-    // The bird can brush the edges during the pass while its center stays in the shot.
+    // Reserve space for the actor and ball during the run across the wall.
     center.set((left + right) / 2, (bottom + top) / 2, (back + front) / 2)
       .multiplyScalar(scale).applyMatrix4(anchor.matrix).project(camera);
     if (Math.abs(center.x) > 0.94 || Math.abs(center.y) > 0.94) return false;
@@ -192,7 +216,7 @@ function fitFlightToFrame(anchor, camera, envelope) {
       for (const y of [bottom, top]) {
         for (const z of [back, front]) {
           corner.set(x, y, z).multiplyScalar(scale).applyMatrix4(anchor.matrix).project(camera);
-          if (Math.abs(corner.x) > 1.24 || Math.abs(corner.y) > 1.24 || Math.abs(corner.z) > 1) return false;
+          if (Math.abs(corner.x) > 1.04 || Math.abs(corner.y) > 1.04 || Math.abs(corner.z) > 1) return false;
         }
       }
     }
@@ -224,8 +248,8 @@ async function startAR(context) {
   await video.play();
   context.signal.throwIfAborted();
 
-  const [{ Controller }, target, flight] = await Promise.all([
-    import('./vendor/mindar-image.prod.js'), asset('./assets/mural.mind', context.signal), loadFlight(context),
+  const [{ Controller }, target, sequence] = await Promise.all([
+    import('./vendor/mindar-image.prod.js'), asset('./assets/courtyard-target.mind', context.signal), loadSequence(context),
   ]);
   context.signal.throwIfAborted();
 
@@ -236,9 +260,9 @@ async function startAR(context) {
   video.height = inputHeight;
   const anchor = new THREE.Group();
   anchor.visible = false;
-  const orbit = new THREE.Group();
-  orbit.add(flight.model);
-  anchor.add(orbit);
+  const cast = new THREE.Group();
+  cast.add(sequence.model);
+  anchor.add(cast, sequence.banner);
   const origin = new THREE.Matrix4();
   const measuredMatrix = new THREE.Matrix4();
   const measuredPosition = new THREE.Vector3();
@@ -254,13 +278,13 @@ async function startAR(context) {
         if (!anchor.visible) {
           anchor.position.copy(measuredPosition);
           anchor.quaternion.copy(measuredRotation);
-          orbit.scale.setScalar(fitFlightToFrame(anchor, camera, flight.envelope));
+          cast.scale.setScalar(fitSequenceToFrame(anchor, camera, sequence.envelope));
         }
       }
       if (anchor.visible === found) return;
       anchor.visible = found;
-      if (found) flight.action.reset().play();
-      else flight.action.stop();
+      if (found) sequence.start();
+      else sequence.stop();
       arState(found ? 'tracking' : 'scanning');
     },
   });
@@ -297,7 +321,7 @@ async function startAR(context) {
     const frameWeight = 1 - Math.exp(-delta / smoothingTime);
     anchor.position.lerp(measuredPosition, frameWeight);
     anchor.quaternion.slerp(measuredRotation, frameWeight);
-    flight.mixer.update(delta);
+    sequence.update(delta);
   });
 }
 

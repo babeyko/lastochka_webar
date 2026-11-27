@@ -24,7 +24,7 @@ a { color: inherit; }
 .secondary:hover { border-color: var(--accent); }
 .layout { width: min(100%, 96rem); margin: auto; min-height: 100svh; display: grid; grid-template-columns: minmax(18rem, .76fr) minmax(0, 1.65fr); gap: clamp(2rem, 5vw, 6rem); align-items: center; padding: clamp(1.4rem, 5vw, 5.25rem); }
 .eyebrow { color: var(--accent); font-size: .875rem; letter-spacing: .11em; text-transform: uppercase; margin: 0 0 .8rem; }
-h1 { font: 400 clamp(3.2rem, 6.2vw, 7rem)/.98 Georgia, serif; margin: 0 0 1.2rem; letter-spacing: -.06em; }
+h1 { font: 400 clamp(2.75rem, 5vw, 5.75rem)/.98 Georgia, serif; margin: 0 0 1.2rem; letter-spacing: -.06em; }
 .lede { color: var(--soft); line-height: 1.6; font-size: 1.05rem; max-width: 30ch; margin: 0 0 1.65rem; }
 .actions { display: flex; flex-wrap: wrap; gap: .6rem; }
 .status { color: var(--accent); line-height: 1.45; margin: .75rem 0 0; }
