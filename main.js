@@ -48,7 +48,7 @@ async function asset(path, signal) {
 }
 
 async function loadFlight(context) {
-  const buffer = await asset('./assets/swallow.glb', context.signal);
+  const buffer = await asset('./assets/swallow.glb?v=gliding-flight', context.signal);
   const { scene, animations } = await new GLTFLoader().parseAsync(buffer, '');
   const mixer = new THREE.AnimationMixer(scene);
   context.onClose(() => {
@@ -66,7 +66,8 @@ async function loadFlight(context) {
   context.signal.throwIfAborted();
   const clip = animations.find(item => item.name === 'Flight');
   if (!clip) throw new Error('Клип Flight отсутствует');
-  return { model: scene, mixer, action: mixer.clipAction(clip) };
+  const envelope = scene.getObjectByName('SwallowInstallation')?.userData.flightEnvelope;
+  return { model: scene, mixer, action: mixer.clipAction(clip), envelope };
 }
 
 function makeView(context, parent, camera, fit) {
@@ -76,9 +77,9 @@ function makeView(context, parent, camera, fit) {
   renderer.setClearColor(0x000000, 0);
   renderer.domElement.setAttribute('aria-hidden', 'true');
   parent.append(renderer.domElement);
-  const light = new THREE.DirectionalLight(0xffe5bf, 2.25);
+  const light = new THREE.DirectionalLight(0xfff1df, 2.15);
   light.position.set(-1, 2, 3);
-  scene.add(light, new THREE.HemisphereLight(0xe4fff9, 0x70506b, 1.85));
+  scene.add(light, new THREE.HemisphereLight(0xf1f6ff, 0x7d6c62, 1.8));
 
   const resize = () => {
     const [width, height] = fit();
@@ -172,6 +173,33 @@ function cameraError(error) {
   }
 }
 
+function fitFlightToFrame(anchor, camera, envelope) {
+  if (!envelope?.length) return 1;
+  anchor.updateMatrix();
+  const corner = new THREE.Vector3();
+  const fits = scale => envelope.every(([left, bottom, back, right, top, front]) => {
+    for (const x of [left, right]) {
+      for (const y of [bottom, top]) {
+        for (const z of [back, front]) {
+          corner.set(x, y, z).multiplyScalar(scale).applyMatrix4(anchor.matrix).project(camera);
+          if (Math.abs(corner.x) > 0.94 || Math.abs(corner.y) > 0.94 || Math.abs(corner.z) > 1) return false;
+        }
+      }
+    }
+    return true;
+  });
+  if (fits(1)) return 1;
+
+  let lower = 0;
+  let upper = 1;
+  for (let i = 0; i < 8; i++) {
+    const scale = (lower + upper) / 2;
+    if (fits(scale)) lower = scale;
+    else upper = scale;
+  }
+  return lower || 1;
+}
+
 async function startAR(context) {
   if (!navigator.mediaDevices?.getUserMedia) throw new Error('Камера недоступна в текущем контексте');
   const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: {
@@ -198,16 +226,26 @@ async function startAR(context) {
   video.height = inputHeight;
   const anchor = new THREE.Group();
   anchor.visible = false;
-  anchor.matrixAutoUpdate = false;
-  anchor.add(flight.model);
+  const orbit = new THREE.Group();
+  orbit.add(flight.model);
+  anchor.add(orbit);
   const origin = new THREE.Matrix4();
+  const measuredMatrix = new THREE.Matrix4();
+  const measuredPosition = new THREE.Vector3();
+  const measuredRotation = new THREE.Quaternion();
+  const measuredScale = new THREE.Vector3();
   const tracker = new Controller({ inputWidth, inputHeight, maxTrack: 1, warmupTolerance: 3, missTolerance: 4,
     onUpdate({ type, targetIndex, worldMatrix }) {
       if (context.signal.aborted || type !== 'updateMatrix' || targetIndex !== 0) return;
       const found = worldMatrix !== null;
       if (found) {
-        anchor.matrix.fromArray(worldMatrix).multiply(origin);
-        anchor.matrixWorldNeedsUpdate = true;
+        measuredMatrix.fromArray(worldMatrix).multiply(origin)
+          .decompose(measuredPosition, measuredRotation, measuredScale);
+        if (!anchor.visible) {
+          anchor.position.copy(measuredPosition);
+          anchor.quaternion.copy(measuredRotation);
+          orbit.scale.setScalar(fitFlightToFrame(anchor, camera, flight.envelope));
+        }
       }
       if (anchor.visible === found) return;
       anchor.visible = found;
@@ -220,7 +258,8 @@ async function startAR(context) {
   const { dimensions } = tracker.addImageTargetsFromBuffer(target);
   if (dimensions.length !== 1) throw new Error('Ожидался один рисунок');
   const [width, height] = dimensions[0];
-  origin.makeScale(width, width, width).setPosition(width / 2, height / 2, 0);
+  origin.makeTranslation(width / 2, height / 2, 0);
+  anchor.scale.setScalar(width);
 
   const camera = new THREE.PerspectiveCamera();
   camera.projectionMatrix.fromArray(tracker.getProjectionMatrix());
@@ -238,7 +277,17 @@ async function startAR(context) {
   arState('scanning');
   tracker.processVideo(video);
   view.play(delta => {
-    if (anchor.visible) flight.mixer.update(delta);
+    if (!anchor.visible) return;
+
+    // Damp small pose changes and respond faster when the user moves the camera.
+    const translation = anchor.position.distanceTo(measuredPosition) / width;
+    const rotation = 0.5 * anchor.quaternion.angleTo(measuredRotation);
+    const motion = THREE.MathUtils.smoothstep(Math.max(translation, rotation), 0.025, 0.2);
+    const smoothingTime = THREE.MathUtils.lerp(0.15, 0.038, motion);
+    const frameWeight = 1 - Math.exp(-delta / smoothingTime);
+    anchor.position.lerp(measuredPosition, frameWeight);
+    anchor.quaternion.slerp(measuredRotation, frameWeight);
+    flight.mixer.update(delta);
   });
 }
 

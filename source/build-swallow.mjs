@@ -8,108 +8,251 @@ globalThis.FileReader = class {
   async readAsArrayBuffer(blob) { this.result = await blob.arrayBuffer(); this.onloadend(); }
 };
 
+const TAU = Math.PI * 2;
+const { lerp, smoothstep } = THREE.MathUtils;
+const paint = new THREE.MeshStandardMaterial({ name: 'Swallow plumage', vertexColors: true, roughness: 0.65 });
+const bill = new THREE.MeshStandardMaterial({ name: 'Bill', color: 0x202327, roughness: 0.48 });
+const eye = new THREE.MeshStandardMaterial({ name: 'Eye', color: 0x120c08, roughness: 0.22 });
+const catchlight = new THREE.MeshBasicMaterial({ name: 'Eye reflection', color: 0xddcec0 });
+
+const back = new THREE.Color('#254b63');
+const crown = new THREE.Color('#1e394e');
+const belly = new THREE.Color('#e9d5b7');
+const throat = new THREE.Color('#ba5d38');
+const flightFeather = new THREE.Color('#393b40');
+const underwing = new THREE.Color('#a38f7c');
+
 const root = new THREE.Group();
 root.name = 'SwallowInstallation';
 const bird = new THREE.Group();
 bird.name = 'Swallow';
 root.add(bird);
 
-function material(name, color, glow = 0.12) {
-  return new THREE.MeshStandardMaterial({ name, color, emissive: color, emissiveIntensity: glow, roughness: 0.48, flatShading: true });
-}
-
-const mint = material('Turquoise', 0x48e0c6);
-const blue = material('Petrol blue', 0x126881);
-const navy = material('Ultramarine', 0x123958);
-const cream = material('Warm ivory', 0xffebbf);
-const gold = material('Amber', 0xffbc55, 0.42);
-const bright = material('Light', 0xffebac, 0.65);
-
-function mesh(parent, geometry, paint, position = [0, 0, 0], scale = [1, 1, 1]) {
-  const item = new THREE.Mesh(geometry, paint);
-  item.position.fromArray(position);
-  item.scale.fromArray(scale);
+function mesh(parent, geometry, material, x = 0, y = 0, z = 0) {
+  const item = new THREE.Mesh(geometry, material);
+  item.position.set(x, y, z);
   parent.add(item);
   return item;
 }
 
-function facets(parent, paint, points, triangles) {
+// Closed profiles share vertices around each ring so lighting follows the curve.
+function loft(profile, sample, { sides = 32, invert = false } = {}) {
+  const vertices = [];
+  const colors = [];
+  const indices = [];
+  profile.forEach((row, ring) => {
+    for (let i = 0; i < sides; i++) {
+      const angle = TAU * i / sides;
+      const [x, y, z, color] = sample(row, angle);
+      vertices.push(x, y, z);
+      colors.push(color.r, color.g, color.b);
+      if (ring === 0) continue;
+      const a = (ring - 1) * sides + i;
+      const b = (ring - 1) * sides + (i + 1) % sides;
+      const c = ring * sides + i;
+      const d = ring * sides + (i + 1) % sides;
+      if (invert) indices.push(a, c, b, b, c, d);
+      else indices.push(a, b, c, b, d, c);
+    }
+  });
   const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(triangles.flatMap(triangle => triangle.flatMap(index => points[index])), 3));
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geometry.setIndex(indices);
   geometry.computeVertexNormals();
-  return mesh(parent, geometry, paint);
+  return geometry;
 }
 
-const bodyShape = new THREE.IcosahedronGeometry(1, 1);
-mesh(bird, bodyShape, navy, [-0.01, 0, 0], [0.139, 0.045, 0.042]);
-mesh(bird, bodyShape, cream, [0.017, 0, 0.021], [0.106, 0.039, 0.029]);
-mesh(bird, bodyShape, blue, [0.107, 0, 0.017], [0.053, 0.038, 0.039]);
-const beak = mesh(bird, new THREE.ConeGeometry(0.014, 0.061, 4), gold, [0.166, 0, 0.015]);
-beak.rotation.z = -Math.PI / 2;
-for (const side of [-1, 1]) {
-  mesh(bird, new THREE.SphereGeometry(0.008, 8, 6), navy, [0.129, side * 0.029, 0.039]);
-  const tail = [[-0.10, 0, 0.018], [-0.247, side * 0.072, -0.010], [-0.155, side * 0.014, -0.016], [-0.133, side * 0.036, 0.017]];
-  facets(bird, side > 0 ? mint : blue, tail, [[0, 1, 3], [1, 2, 3], [0, 3, 2], [0, 2, 1]]);
+function interpolateProfile(rows, segments) {
+  const smooth = new THREE.SplineCurve();
+  return Array.from({ length: segments + 1 }, (_, index) => {
+    const amount = index / segments * (rows.length - 1);
+    const left = Math.min(Math.floor(amount), rows.length - 2);
+    const blend = amount - left;
+    smooth.points = rows.slice(Math.max(0, left - 1), left + 3).map((row, i) => new THREE.Vector2(i, row[0]));
+    return rows[left].map((value, column) => {
+      if (column === 0) return lerp(value, rows[left + 1][column], blend);
+      smooth.points.forEach((point, i) => { point.y = rows[Math.max(0, left - 1) + i][column]; });
+      const offset = left === 0 ? 0 : 1;
+      return smooth.getPoint((offset + blend) / (smooth.points.length - 1)).y;
+    });
+  });
 }
+
+const body = interpolateProfile([
+  [-0.161, 0.001, 0.001, 0.000], [-0.128, 0.013, 0.013, 0.001],
+  [-0.085, 0.027, 0.026, 0.001], [-0.035, 0.041, 0.039, 0.001],
+  [0.024, 0.043, 0.043, 0.004], [0.074, 0.038, 0.033, 0.014],
+  [0.102, 0.033, 0.035, 0.021], [0.132, 0.027, 0.028, 0.023],
+  [0.151, 0.013, 0.018, 0.019], [0.160, 0.002, 0.003, 0.017],
+], 64);
+
+mesh(bird, loft(body, ([x, width, height, center], angle) => {
+  const top = Math.sin(angle);
+  const head = smoothstep(x, 0.064, 0.102);
+  const bellyLine = 1 - smoothstep(top, -0.23, 0.15);
+  const chin = (1 - smoothstep(top, -0.19, 0.18)) * smoothstep(x, 0.071, 0.104);
+  const forehead = smoothstep(x, 0.124, 0.157) * smoothstep(top, 0.10, 0.81);
+  const band = smoothstep(x, 0.038, 0.067) * (1 - smoothstep(x, 0.075, 0.104));
+  const color = back.clone().lerp(crown, head)
+    .lerp(belly, bellyLine * (1 - head) * (1 - 0.85 * band))
+    .lerp(throat, Math.max(chin, forehead))
+    .multiplyScalar(0.97 + 0.036 * Math.sin(186 * x + 5 * Math.cos(2 * angle)) * Math.cos(13 * angle));
+  return [x, Math.cos(angle) * width, center + top * height, color];
+}), paint);
+
+const beak = mesh(bird, new THREE.ConeGeometry(0.009, 0.027, 14), bill, 0.165, 0, 0.012);
+beak.rotation.z = -Math.PI / 2;
+beak.scale.z = 0.57;
+for (const side of [-1, 1]) {
+  mesh(bird, new THREE.SphereGeometry(0.0065, 16, 12), eye, 0.124, side * 0.027, 0.032);
+  mesh(bird, new THREE.SphereGeometry(0.00165, 8, 6), catchlight, 0.125, side * 0.032, 0.035);
+}
+
+function feather(parent, start, tip, width, tone, tailSpot = false) {
+  const direction = new THREE.Vector3().subVectors(tip, start);
+  const across = new THREE.Vector3(direction.y, -direction.x, 0).normalize();
+  const profile = Array.from({ length: 13 }, (_, index) => index / 12);
+  const geometry = loft(profile, (t, angle) => {
+    const thickness = Math.sin(Math.PI * t) ** 0.68;
+    const rib = thickness * width * (1.33 - 0.64 * t) + 0.00016;
+    const camber = Math.sin(Math.PI * t) * 0.004;
+    const offset = Math.cos(angle) * rib;
+    const point = start.clone().addScaledVector(direction, t).addScaledVector(across, offset);
+    point.z += camber + Math.sin(angle) * (0.0005 + thickness * width * 0.18);
+    const pale = tailSpot && Math.sin(angle) < 0 && t > 0.53 && t < 0.75;
+    const color = tone.clone().multiplyScalar(0.92 + 0.17 * t + 0.11 * Math.sin(angle));
+    if (pale) color.lerp(belly, 0.73);
+    return [point.x, point.y, point.z, color];
+  }, { sides: 10, invert: true });
+  mesh(parent, geometry, paint);
+}
+
+const tail = new THREE.Group();
+tail.name = 'ForkedTail';
+tail.position.set(-0.119, 0, 0.001);
+bird.add(tail);
+for (const side of [-1, 1]) {
+  for (const [i, [x, y, width]] of [[-0.084, 0.013, 0.009], [-0.101, 0.023, 0.010],
+    [-0.124, 0.036, 0.009], [-0.170, 0.062, 0.008]].entries()) {
+    feather(tail, new THREE.Vector3(0.007, side * (0.003 + i * 0.004), -i * 0.001),
+      new THREE.Vector3(x, side * y, 0.004 - i * 0.004), width, crown, i < 3);
+  }
+}
+
+const wingProfile = interpolateProfile([
+  [0, 0.051, -0.064, 0.002, 0.015], [0.052, 0.060, -0.085, 0.014, 0.016],
+  [0.114, 0.048, -0.100, 0.022, 0.013], [0.177, 0.025, -0.105, 0.027, 0.009],
+  [0.233, -0.009, -0.112, 0.024, 0.007], [0.282, -0.047, -0.125, 0.013, 0.005],
+  [0.325, -0.093, -0.139, 0.000, 0.0027], [0.353, -0.147, -0.149, -0.016, 0.0007],
+], 40);
 
 const wings = [-1, 1].map(side => {
   const pivot = new THREE.Group();
-  pivot.name = side > 0 ? 'WingLeft' : 'WingRight';
-  pivot.position.set(0.019, side * 0.026, 0.002);
+  pivot.name = side === 1 ? 'WingLeft' : 'WingRight';
+  pivot.position.set(0.007, side * 0.028, 0.009);
   bird.add(pivot);
-  const points = [[0.068, 0, 0], [0.035, 0.109, 0.032], [-0.016, 0.191, 0.021], [-0.176, 0.247, -0.014], [-0.112, 0.123, -0.013], [-0.073, 0, -0.011], [-0.039, 0.088, 0.038], [-0.042, 0.081, -0.020]].map(([x, y, z]) => [x, y * side, z]);
-  const triangles = (values) => side > 0 ? values : values.map(([a, b, c]) => [c, b, a]);
-  facets(pivot, mint, points, triangles([[0, 1, 6], [1, 2, 6], [2, 3, 6]]));
-  facets(pivot, cream, points, triangles([[3, 4, 6], [4, 5, 6], [5, 0, 6]]));
-  facets(pivot, blue, points, triangles([[0, 7, 1], [1, 7, 2], [2, 7, 3], [3, 7, 4], [4, 7, 5], [5, 7, 0]]));
+  const shape = new THREE.Group();
+  shape.scale.y = side;
+  pivot.add(shape);
+  mesh(shape, loft(wingProfile, ([y, front, rear, center, height], angle) => {
+    const chord = 0.5 + 0.5 * Math.cos(angle);
+    const top = Math.sin(angle);
+    const coverts = smoothstep(chord, 0.21, 0.63) * (1 - 0.83 * smoothstep(y, 0.13, 0.34));
+    const color = flightFeather.clone().lerp(back, coverts * smoothstep(top, -0.06, 0.28))
+      .lerp(underwing, 0.74 * coverts * (1 - smoothstep(top, -0.25, 0.05)))
+      .multiplyScalar(0.94 + 0.075 * Math.cos(244 * y + 9 * (1 - chord)) * (1 - chord));
+    return [lerp(rear, front, chord), y, center + top * height, color];
+  }, { invert: true }), paint);
+
+  // The overlapping remiges break up the trailing edge and taper to the wing tip.
+  const feathers = [
+    [0.003, 0.056, -0.012, -0.093, 0.047, 0.010, 0.014],
+    [0.012, 0.083, 0.001, -0.101, 0.078, 0.013, 0.014],
+    [0.016, 0.111, 0.007, -0.113, 0.111, 0.016, 0.014],
+    [0.014, 0.138, 0.015, -0.119, 0.146, 0.021, 0.014],
+    [0.009, 0.166, 0.016, -0.122, 0.181, 0.024, 0.014],
+    [-0.003, 0.190, 0.017, -0.126, 0.219, 0.023, 0.014],
+    [-0.014, 0.212, 0.018, -0.135, 0.255, 0.015, 0.012],
+    [-0.029, 0.230, 0.017, -0.148, 0.292, 0.006, 0.010],
+    [-0.047, 0.250, 0.014, -0.153, 0.324, -0.004, 0.008],
+    [-0.065, 0.270, 0.010, -0.155, 0.358, -0.017, 0.006],
+  ];
+  feathers.forEach(([x, y, z, tx, ty, tz, width], i) =>
+    feather(shape, new THREE.Vector3(x, y, z), new THREE.Vector3(tx, ty, tz), width,
+      flightFeather.clone().multiplyScalar(1 - 0.015 * (i % 3))));
   return pivot;
 });
 
-const sparks = Array.from({ length: 12 }, (_, index) => {
-  const item = mesh(root, new THREE.OctahedronGeometry(0.021, 0), index % 3 === 0 ? bright : gold);
-  item.name = `Spark${index}`;
-  return item;
-});
-
 const duration = 8;
-const TAU = Math.PI * 2;
-const times = Array.from({ length: 193 }, (_, index) => index / 24);
-const smooth = (value) => { const t = THREE.MathUtils.clamp(value, 0, 1); return t * t * (3 - 2 * t); };
-const envelope = (t) => smooth(t / 1.1) * smooth((duration - t) / 1.15);
+const times = Array.from({ length: duration * 48 + 1 }, (_, index) => index / 48);
+const axisX = new THREE.Vector3(1, 0, 0);
+const towardViewer = new THREE.Vector3(0, 0, 1);
 
 function path(t) {
   const phase = TAU * t / duration;
-  return [0.48 * Math.sin(phase), -0.10 + 0.14 * (1 - Math.cos(phase)), 0.02 + 0.24 * envelope(t) + 0.12 * Math.sin(phase / 2) ** 2];
+  const radius = 0.24 + 0.76 * smoothstep(t, 0, 1.15) * (1 - smoothstep(t, 6.6, duration));
+  return new THREE.Vector3(
+    0.76 * radius * Math.sin(phase),
+    -0.16 + 0.40 * radius * Math.cos(phase),
+    0.026 + 0.17 * smoothstep(t, 0, 1.4) * (1 - smoothstep(t, 6.5, duration))
+      + 0.085 * radius * (1 - Math.cos(phase))
+  );
 }
 
-const track = (item, property, sample) => new THREE.VectorKeyframeTrack(`${item.name}.${property}`, times, times.flatMap(sample));
-const rotation = (item, sample) => new THREE.QuaternionKeyframeTrack(`${item.name}.quaternion`, times,
-  times.flatMap(t => new THREE.Quaternion().setFromEuler(new THREE.Euler(...sample(t))).toArray()));
-const tracks = [
-  track(bird, 'position', path),
-  track(bird, 'scale', t => Array(3).fill(0.005 + 0.83 * envelope(t))),
-  rotation(bird, t => {
-    const phase = TAU * t / duration;
-    return [0.30 * Math.sin(phase + 0.3), 0.29 * Math.sin(phase), Math.atan2(0.14 * Math.sin(phase), 0.48 * Math.cos(phase))];
-  }),
-];
-wings.forEach((item, index) => {
-  tracks.push(rotation(item, t => [(index === 0 ? -1 : 1) * (0.13 + 0.83 * Math.sin(TAU * 17 * t / duration)), 0, 0]));
-});
-sparks.forEach((item, index) => {
-  const delay = 0.12 + index * 0.061;
-  const lagged = (t) => Math.max(0, t - delay);
-  tracks.push(track(item, 'position', t => {
-    const [x, y, z] = path(lagged(t));
-    return [x + 0.023 * Math.sin(index * 2.1 + t * 3), y + 0.032 * Math.cos(index * 2.4 + t * 3), z - 0.032 + 0.02 * Math.sin(index)];
-  }));
-  tracks.push(track(item, 'scale', t => {
-    const size = Math.max(0.001, (1 - index * 0.048) * envelope(t) * envelope(lagged(t)));
-    return [size, size, size];
-  }));
-  tracks.push(rotation(item, t => [t * TAU / 4 + index, t * TAU / 8, index * 1.7]));
-});
+function bodyRotation(t) {
+  const phase = TAU * t / duration;
+  const forward = path(t + 0.01).sub(path(t - 0.01)).normalize();
+  const across = new THREE.Vector3().crossVectors(towardViewer, forward).normalize();
+  const up = new THREE.Vector3().crossVectors(forward, across);
+  const bank = 1.32 + 0.70 * Math.sin(phase - 1.4);
+  return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(forward, across, up))
+    .multiply(new THREE.Quaternion().setFromAxisAngle(axisX, bank));
+}
 
-const clip = new THREE.AnimationClip('Flight', duration, tracks);
+function wingbeat(t, start, length) {
+  const phase = THREE.MathUtils.clamp((t - start) / length, 0, 1);
+  return Math.sin(TAU * phase) * Math.sin(Math.PI * phase) ** 0.75;
+}
+
+function rotationTrack(object, sample) {
+  const values = [];
+  let previous;
+  for (const time of times) {
+    const next = sample(time);
+    if (previous && previous.dot(next) < 0) next.set(-next.x, -next.y, -next.z, -next.w);
+    values.push(...next.toArray());
+    previous = next;
+  }
+  return new THREE.QuaternionKeyframeTrack(object.name + '.quaternion', times, values);
+}
+
+const clip = new THREE.AnimationClip('Flight', duration, [
+  new THREE.VectorKeyframeTrack('Swallow.position', times, times.flatMap(t => path(t).toArray())),
+  new THREE.VectorKeyframeTrack('Swallow.scale', times, times.flatMap(t =>
+    Array(3).fill(0.006 + 0.994 * smoothstep(t, 0, 0.85) * (1 - smoothstep(t, 7.1, duration))))),
+  rotationTrack(bird, bodyRotation),
+  ...wings.map((wing, index) => rotationTrack(wing, t => {
+    const side = index === 0 ? -1 : 1;
+    const flap = 0.99 * wingbeat(t, 0.19, 0.73) + 0.90 * wingbeat(t, 1.00, 0.77);
+    const trim = 0.037 * Math.sin(TAU * t / duration);
+    return new THREE.Quaternion().setFromEuler(new THREE.Euler(side * (0.13 + flap) + trim,
+      0.23 * flap, side * (-0.04 + 0.07 * flap)));
+  })),
+  rotationTrack(tail, t => new THREE.Quaternion().setFromEuler(new THREE.Euler(
+    0, 0.08 * Math.sin(TAU * t / duration), 0.10 * Math.sin(TAU * t / duration - 0.3)))),
+]);
+
+const mixer = new THREE.AnimationMixer(root);
+const action = mixer.clipAction(clip).play();
+const box = new THREE.Box3();
+// Store sampled bounds so AR can fit the entire flight into the view at takeoff.
+root.userData.flightEnvelope = Array.from({ length: duration * 8 + 1 }, (_, frame) => {
+  mixer.setTime(frame / 8);
+  box.setFromObject(bird, true).expandByScalar(0.018);
+  return [...box.min.toArray(), ...box.max.toArray()].map(value => Number(value.toFixed(4)));
+});
+action.stop();
+
 const result = await new GLTFExporter().parseAsync(root, { binary: true, animations: [clip] });
 writeFileSync(new URL('../assets/swallow.glb', import.meta.url), Buffer.from(result));
