@@ -213,20 +213,24 @@ function cameraError(error) {
 
 function attachFacadeCard(context, sequence, anchor, camera) {
   const card = document.querySelector('#facade-card');
+  card.querySelector('.card-rules').replaceChildren(
+    safetyDialog.querySelector('.safety-rules').cloneNode(true),
+    safetyDialog.querySelector('a').cloneNode(true),
+  );
   const viewport = new THREE.Matrix4();
   const transform = new THREE.Matrix4();
   // The button spans 90% of the marker. CSS pixels point down, marker Y points up.
   const unitsPerPixel = 0.90 / parseFloat(getComputedStyle(card).width);
   const placement = new THREE.Matrix4().makeScale(unitsPerPixel, -unitsPerPixel, unitsPerPixel);
-  placement.setPosition(-0.45, 0.15, 0.002);
+  placement.setPosition(-0.45, 0.28, 0);
   let finished = false;
   const reveal = () => { finished = true; };
   const hide = () => {
     finished = false;
     card.hidden = true;
+    card.open = false;
   };
   sequence.mixer.addEventListener('finished', reveal);
-  card.addEventListener('click', showSafetyTips, { signal: context.signal });
   context.onClose(() => {
     sequence.mixer.removeEventListener('finished', reveal);
     hide();
