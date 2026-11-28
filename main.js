@@ -49,7 +49,7 @@ async function asset(path, signal) {
 }
 
 async function loadSequence(context) {
-  const buffer = await asset('./assets/kick-scene.glb?v=draped-hood', context.signal);
+  const buffer = await asset('./assets/kick-scene.glb?v=keyed-run', context.signal);
   const { scene, animations } = await new GLTFLoader().parseAsync(buffer, '');
   const mixer = new THREE.AnimationMixer(scene);
   context.onClose(() => {

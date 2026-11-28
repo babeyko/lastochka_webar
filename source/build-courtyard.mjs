@@ -494,14 +494,59 @@ function setFoot(limb, forward, lift, pitch, hipHeight) {
 }
 
 const bump = (t, a, b, c, d) => smoothstep(t, a, b) * (1 - smoothstep(t, c, d));
-const stridePeriod = 0.606;
+const stridePeriod = 0.58;
 const stanceFraction = 0.32;
 const runSpeed = 0.54;
 const accelerationTime = 0.25;
 const runOriginX = -0.052;
 const soleHeight = 0.024;
-const contactToe = 0.050;
-const takeoffPitch = 0.54;
+const heel = -0.023;
+const toe = 0.055;
+const landingReach = 0.092;
+const landingPitch = -0.28;
+const takeoffPitch = 0.56;
+
+function poseCurve(keys, ending) {
+  const phases = Float64Array.from(keys, ([phase]) => phase);
+  const poses = Float64Array.from(keys.flatMap(([, ...pose]) => pose));
+  const curve = new THREE.CubicInterpolant(phases, poses, keys[0].length - 1);
+  curve.settings = { endingStart: ending, endingEnd: ending };
+  return curve;
+}
+
+// The stance compresses after contact and rises into flight before the next contact.
+const bodyCycle = poseCurve([
+  // Step phase, hip height, forward lean
+  [0.00, 0.238, 0.32],
+  [0.20, 0.222, 0.40],
+  [0.46, 0.239, 0.36],
+  [0.64, 0.269, 0.31],
+  [0.82, 0.271, 0.28],
+  [1.00, 0.238, 0.32],
+], THREE.WrapAroundEnding);
+
+const swingCycle = poseCurve([
+  // Swing phase, travel from push-off, clearance, shoe pitch
+  [0.00, 0.00, 0.000, takeoffPitch],
+  [0.14, -0.11, 0.038, 0.72],
+  [0.29, -0.07, 0.081, 0.80],
+  [0.45, 0.21, 0.093, 0.32],
+  [0.63, 0.62, 0.086, -0.12],
+  [0.82, 0.96, 0.060, -0.34],
+  [0.93, 0.99, 0.024, -0.32],
+  [1.00, 1.00, 0.000, landingPitch],
+], THREE.ZeroSlopeEnding);
+
+const armCycle = poseCurve([
+  // The arm on the landing-foot side initially swings behind the body.
+  [0.00, 1.01, -0.77],
+  [0.22, 0.51, -1.20],
+  [0.43, -0.37, -1.53],
+  [0.58, -0.86, -1.43],
+  [0.75, -0.39, -1.23],
+  [0.90, 0.63, -0.88],
+  [1.00, 1.01, -0.77],
+], THREE.WrapAroundEnding);
 
 function runX(time) {
   const elapsed = clamp(time - chaseStart, 0, dissolveEnd - chaseStart);
@@ -511,34 +556,39 @@ function runX(time) {
     + Math.max(0, elapsed - accelerationTime));
 }
 
+function footOnFloor(flatAnkleX, pitch, pivot) {
+  const cos = Math.cos(pitch);
+  const sin = Math.sin(pitch);
+  return {
+    x: flatAnkleX + actorScale * (pivot * (1 - cos) + soleHeight * sin),
+    y: soleHeight * cos + pivot * sin,
+  };
+}
+
 function strideForFoot(time, side, rootX) {
   const offset = side > 0 ? 0.5 : 0;
   const stride = (time - chaseStart) / stridePeriod + offset;
   const cycle = Math.floor(stride);
   const phase = stride - cycle;
   const touchdown = chaseStart + (cycle - offset) * stridePeriod;
-  const toeX = runX(touchdown) + actorScale * (0.054 + contactToe);
-  let ankleX;
-  let ankleY;
-  let pitch;
-
+  const flatAnkleX = runX(touchdown) + actorScale * landingReach;
   if (phase <= stanceFraction) {
-    // The forefoot remains in one spot while the heel rises for push-off.
-    pitch = takeoffPitch * smoothstep(phase / stanceFraction, 0.52, 1);
-    ankleX = toeX - actorScale * (contactToe * Math.cos(pitch) - soleHeight * Math.sin(pitch));
-    ankleY = soleHeight * Math.cos(pitch) + contactToe * Math.sin(pitch);
-  } else {
-    const swing = (phase - stanceFraction) / (1 - stanceFraction);
-    const takeoffX = toeX - actorScale * (contactToe * Math.cos(takeoffPitch) - soleHeight * Math.sin(takeoffPitch));
-    const landingX = runX(touchdown + stridePeriod) + actorScale * 0.054;
-    const takeoffY = soleHeight * Math.cos(takeoffPitch) + contactToe * Math.sin(takeoffPitch);
-    const clearance = 0.113 * Math.sin(Math.PI * swing) ** 1.07;
-    ankleX = lerp(takeoffX, landingX, smoothstep(swing, 0, 1));
-    ankleY = lerp(takeoffY, soleHeight, smoothstep(swing, 0, 1)) + clearance;
-    pitch = lerp(takeoffPitch, 0, smoothstep(swing, 0, 0.46))
-      - 0.22 * bump(swing, 0.18, 0.53, 0.64, 1);
+    // Roll from the planted heel to the planted forefoot.
+    const stance = phase / stanceFraction;
+    const pitch = landingPitch * (1 - smoothstep(stance, 0, 0.34))
+      + takeoffPitch * smoothstep(stance, 0.48, 1);
+    const { x, y } = footOnFloor(flatAnkleX, pitch, pitch < 0 ? heel : toe);
+    return { phase, forward: (x - rootX) / actorScale, lift: y - soleHeight, pitch };
   }
 
+  const swing = (phase - stanceFraction) / (1 - stanceFraction);
+  const [travel, clearance, pitch] = swingCycle.evaluate(swing);
+  const takeoff = footOnFloor(flatAnkleX, takeoffPitch, toe);
+  const landing = footOnFloor(runX(touchdown + stridePeriod) + actorScale * landingReach, landingPitch, heel);
+  // After release the foot briefly extends behind the body before it swings forward.
+  const progress = Math.min(travel, 1);
+  const ankleX = lerp(takeoff.x, landing.x, progress);
+  const ankleY = lerp(takeoff.y, landing.y, clamp(progress, 0, 1)) + Math.max(0, clearance);
   return { phase, forward: (ankleX - rootX) / actorScale, lift: ankleY - soleHeight, pitch };
 }
 
@@ -549,23 +599,30 @@ function sampleGirl(t) {
   const approachStrength = bump(t, 0.20, 0.40, 0.80, 1.08);
   const windup = bump(t, 0.87, 1.11, 1.14, 1.28);
   const strike = bump(t, 1.14, kick, 1.34, 1.73);
-  const gait = (t - chaseStart) * TAU / stridePeriod;
-  const takeoffBob = Math.cos(2 * gait - 1.64 * Math.PI);
-  const hips = lerp(0.225 - 0.012 * windup + 0.004 * strike, 0.217 + 0.013 * takeoffBob, stride);
-  rig.position.set(-0.194 + 0.142 * approach + 0.017 * strike + runX(t) - runOriginX, ground + hips * actorScale, 0.102);
+  const cycle = (t - chaseStart) / stridePeriod;
+  const gait = cycle * TAU;
+  const rootX = -0.194 + 0.142 * approach + 0.017 * strike + runX(t) - runOriginX;
+  const feet = limbs.map(limb => strideForFoot(t, limb.side, rootX));
+  const [runHips, runLean] = bodyCycle.evaluate(THREE.MathUtils.euclideanModulo(cycle * 2, 1));
+  // Let the knee approach full extension without pulling the ankle off its path.
+  const maxLegReach = upperLeg + lowerLeg - 0.0017;
+  const reachableHips = Math.min(...feet.map(({ forward, lift }) =>
+    soleHeight + lift + Math.sqrt(Math.max(0, maxLegReach ** 2 - forward ** 2))));
+  const hips = lerp(0.225 - 0.012 * windup + 0.004 * strike, Math.min(runHips, reachableHips), stride);
+  rig.position.set(rootX, ground + hips * actorScale, 0.102);
   rig.rotation.set(0, lerp(1.06 + 0.27 * approach, Math.PI / 2, facingRun), 0);
   const fade = smoothstep(t, 0, 0.29) * (1 - smoothstep(t, dissolveEnd - 0.07, dissolveEnd));
   rig.scale.setScalar(actorScale * (0.001 + 0.999 * fade));
-  torso.rotation.set(0.10 + 0.23 * stride - 0.17 * windup + 0.10 * strike,
-    0.12 * stride * Math.sin(gait), 0.025 * stride * Math.sin(gait - 0.44));
-  head.rotation.x = 0.12 * strike - 0.10 * stride - 0.040 * stride * takeoffBob;
+  torso.rotation.set(lerp(0.10, runLean, stride) - 0.17 * windup + 0.10 * strike,
+    -0.12 * stride * Math.cos(gait), 0.025 * stride * Math.sin(gait - 0.44));
+  head.rotation.x = 0.12 * strike - stride * (0.11 + 0.70 * (runLean - 0.32));
   head.rotation.y = -0.23 + 0.18 * strike + stride * (0.10 - 0.06 * Math.sin(gait));
   ponytail.rotation.x = 0.02 + stride * (0.10 + 0.12 * Math.sin(gait * 2 - 0.83)) + strike * 0.16;
   ponytail.rotation.z = Math.sin(gait - 0.65) * 0.14 * stride;
   ponytailEnds.rotation.x = 0.13 * stride * Math.sin(gait * 2 - 2.08) + 0.07 * strike;
 
-  for (const limb of limbs) {
-    const run = strideForFoot(t, limb.side, rig.position.x);
+  for (const [i, limb] of limbs.entries()) {
+    const run = feet[i];
     const shortStep = (t - 0.20) * TAU * 2.8 + (limb.side > 0 ? Math.PI : 0);
     const kickLeg = limb.side > 0;
     const readyForward = 0.048 * Math.sin(shortStep) * approachStrength
@@ -574,11 +631,11 @@ function sampleGirl(t) {
       + (kickLeg ? 0.051 * windup + 0.082 * strike : 0);
     setFoot(limb, lerp(readyForward, run.forward, stride), lerp(readyLift, run.lift, stride),
       lerp(kickLeg ? -0.15 * strike : 0, run.pitch, stride), hips);
-    const pump = Math.cos(TAU * (run.phase - 0.02));
+    const [armSwing, elbowBend] = armCycle.evaluate(run.phase);
     limb.shoulder.rotation.set(lerp(0.10 + 0.29 * Math.sin(shortStep) * approachStrength
-      + limb.side * 0.39 * strike, 0.06 + 0.77 * pump, stride),
+      + limb.side * 0.39 * strike, armSwing, stride),
     limb.side * 0.05 * stride, limb.side * (0.14 + 0.13 * windup + 0.03 * stride));
-    limb.elbow.rotation.x = lerp(-0.33 - 0.28 * strike, -1.35 + 0.20 * pump, stride);
+    limb.elbow.rotation.x = lerp(-0.33 - 0.28 * strike, elbowBend, stride);
   }
 }
 function sampleBall(t) {
@@ -602,8 +659,13 @@ const targets = [
     .map(item => [item, 'quaternion']),
 ];
 const frameCount = Math.ceil(duration * 60);
+const footfalls = [];
+for (let contact = chaseStart; contact < dissolveEnd; contact += stridePeriod / 2) {
+  footfalls.push(contact, contact + stridePeriod * stanceFraction);
+}
 const times = [...new Set([
   ...Array.from({ length: frameCount + 1 }, (_, frame) => frame * duration / frameCount), kick, firstBounce, secondBounce,
+  ...footfalls,
 ])].sort((a, b) => a - b);
 const values = targets.map(() => []);
 const envelope = [];
