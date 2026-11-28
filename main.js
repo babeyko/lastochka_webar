@@ -219,7 +219,7 @@ function attachFacadeCard(context, sequence, anchor, camera) {
   );
   const viewport = new THREE.Matrix4();
   const transform = new THREE.Matrix4();
-  // The button spans 90% of the marker. CSS pixels point down, marker Y points up.
+  // The card spans 90% of the marker. CSS pixels point down, marker Y points up.
   const unitsPerPixel = 0.90 / parseFloat(getComputedStyle(card).width);
   const placement = new THREE.Matrix4().makeScale(unitsPerPixel, -unitsPerPixel, unitsPerPixel);
   placement.setPosition(-0.45, 0.28, 0);
@@ -228,7 +228,6 @@ function attachFacadeCard(context, sequence, anchor, camera) {
   const hide = () => {
     finished = false;
     card.hidden = true;
-    card.open = false;
   };
   sequence.mixer.addEventListener('finished', reveal);
   context.onClose(() => {
