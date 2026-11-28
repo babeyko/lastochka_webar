@@ -70,9 +70,8 @@ async function loadSequence(context) {
   const effects = createCourtyardEffects(scene, context.onClose);
   const action = mixer.clipAction(clip).setLoop(THREE.LoopOnce, 1);
   action.clampWhenFinished = true;
-  const envelope = scene.getObjectByName('KickScene')?.userData.flightEnvelope;
   return {
-    model: scene, mixer, banner: effects.banner, envelope,
+    model: scene, mixer, banner: effects.banner,
     start() {
       action.reset().play();
       effects.setTime(0);
@@ -202,38 +201,6 @@ function cameraError(error) {
   }
 }
 
-function fitSequenceToFrame(anchor, camera, envelope) {
-  if (!envelope?.length) return 1;
-  anchor.updateMatrix();
-  const corner = new THREE.Vector3();
-  const center = new THREE.Vector3();
-  const fits = scale => envelope.every(([left, bottom, back, right, top, front]) => {
-    // Reserve space for the actor and ball during the run across the wall.
-    center.set((left + right) / 2, (bottom + top) / 2, (back + front) / 2)
-      .multiplyScalar(scale).applyMatrix4(anchor.matrix).project(camera);
-    if (Math.abs(center.x) > 0.94 || Math.abs(center.y) > 0.94) return false;
-    for (const x of [left, right]) {
-      for (const y of [bottom, top]) {
-        for (const z of [back, front]) {
-          corner.set(x, y, z).multiplyScalar(scale).applyMatrix4(anchor.matrix).project(camera);
-          if (Math.abs(corner.x) > 1.04 || Math.abs(corner.y) > 1.04 || Math.abs(corner.z) > 1) return false;
-        }
-      }
-    }
-    return true;
-  });
-  if (fits(1)) return 1;
-
-  let lower = 0;
-  let upper = 1;
-  for (let i = 0; i < 8; i++) {
-    const scale = (lower + upper) / 2;
-    if (fits(scale)) lower = scale;
-    else upper = scale;
-  }
-  return lower || 1;
-}
-
 async function startAR(context) {
   if (!navigator.mediaDevices?.getUserMedia) throw new Error('Камера недоступна в текущем контексте');
   const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: {
@@ -260,9 +227,7 @@ async function startAR(context) {
   video.height = inputHeight;
   const anchor = new THREE.Group();
   anchor.visible = false;
-  const cast = new THREE.Group();
-  cast.add(sequence.model);
-  anchor.add(cast, sequence.banner);
+  anchor.add(sequence.model, sequence.banner);
   const origin = new THREE.Matrix4();
   const measuredMatrix = new THREE.Matrix4();
   const measuredPosition = new THREE.Vector3();
@@ -278,7 +243,6 @@ async function startAR(context) {
         if (!anchor.visible) {
           anchor.position.copy(measuredPosition);
           anchor.quaternion.copy(measuredRotation);
-          cast.scale.setScalar(fitSequenceToFrame(anchor, camera, sequence.envelope));
         }
       }
       if (anchor.visible === found) return;
