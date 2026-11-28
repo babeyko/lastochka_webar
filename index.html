@@ -6,9 +6,9 @@
   <meta name="theme-color" content="#121611">
   <title>Осторожно, дети! — AR-инсталляция</title>
   <link rel="icon" href="./assets/courtyard-mural.png">
-  <link rel="stylesheet" href="./style.css?v=courtyard">
+  <link rel="stylesheet" href="./style.css?v=pedestrian">
   <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
-  <script type="module" src="./main.js?v=marker-scale"></script>
+  <script type="module" src="./main.js?v=pedestrian"></script>
 </head>
 <body>
   <main class="layout" id="home">
@@ -26,12 +26,21 @@
         <span><strong>Открыть рисунок</strong><small>Для показа с другого экрана или печати</small></span>
       </a>
     </header>
-    <figure class="facade">
-      <div class="plate" id="preview-surface">
-        <img src="./assets/courtyard.jpg" width="1536" height="1024" alt="Торец кирпичного жилого дома с рисунком девочки, мячом и надписью «Осторожно, дети!»">
-      </div>
-      <figcaption>Рисунок на торце кирпичного жилого дома</figcaption>
-    </figure>
+    <div class="scene-column">
+      <figure class="facade">
+        <div class="plate" id="preview-surface">
+          <img src="./assets/courtyard.jpg" width="1536" height="1024" alt="Торец кирпичного жилого дома с рисунком девочки, мячом и надписью «Осторожно, дети!»">
+        </div>
+        <figcaption>Рисунок на торце кирпичного жилого дома</figcaption>
+      </figure>
+      <aside class="safety-note" aria-labelledby="courtyard-tip">
+        <div>
+          <h2 id="courtyard-tip">Мяч укатился на дорогу?</h2>
+          <p>Остановись у края тротуара. Позови взрослого и попроси достать мяч.</p>
+        </div>
+        <button class="secondary" id="open-safety" type="button" aria-haspopup="dialog" aria-controls="safety-dialog">Памятка пешехода</button>
+      </aside>
+    </div>
   </main>
   <section class="ar" id="ar" aria-label="Камера дополненной реальности" hidden>
     <div class="toolbar">
@@ -44,6 +53,18 @@
       </div>
     </div>
   </section>
+  <dialog id="safety-dialog" aria-labelledby="safety-title">
+    <h2 id="safety-title">Как играть во дворе безопасно?</h2>
+    <ul class="safety-rules">
+      <li><strong>Выбери площадку для игры.</strong> Играй с мячом подальше от проезда и припаркованных машин.</li>
+      <li><strong>Мяч выкатился на дорогу?</strong> Останься на тротуаре и попроси взрослого помочь.</li>
+      <li><strong>Нужно перейти дорогу?</strong> Найди пешеходный переход. Если есть пешеходный светофор, дождись зелёного. Посмотри в обе стороны и убедись, что идти безопасно.</li>
+    </ul>
+    <div class="dialog-actions">
+      <form method="dialog"><button class="primary" autofocus>Понятно, закрыть</button></form>
+      <a href="https://ncbgd.tatarstan.ru/file/pub/pub_4035737.pdf" target="_blank" rel="noopener">Памятка Госавтоинспекции (PDF)</a>
+    </div>
+  </dialog>
   <noscript>Для просмотра инсталляции включите JavaScript в браузере.</noscript>
 </body>
 </html>

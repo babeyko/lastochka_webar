@@ -46,6 +46,20 @@ figcaption { padding-top: .65rem; color: var(--soft); font-size: .875rem; }
 .ar-stage { display: grid; place-items: center; min-width: 0; min-height: 0; overflow: hidden; }
 .ar-feed { position: relative; width: 0; height: 0; }
 
+.safety-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .8rem 1.4rem; margin-top: 1.35rem; padding: 1rem 1.2rem; border-left: .21rem solid var(--accent); background: #1d231c; }
+.safety-note div { flex: 1 1 15rem; }
+.safety-note h2 { margin: 0 0 .35rem; font: 500 1.4rem/1.2 Georgia, serif; }
+.safety-note p { margin: 0; color: var(--soft); line-height: 1.5; }
+#safety-dialog { width: min(30rem, calc(100% - 2rem)); max-height: 90dvh; padding: clamp(1.3rem, 4vw, 2.2rem); color: var(--ink); background: #1d231c; border: 1px solid var(--line); border-top: .25rem solid var(--accent); border-radius: .35rem; }
+#safety-dialog::backdrop { background: rgb(9 14 10 / 77%); }
+#safety-dialog h2 { margin: 0; font: 400 clamp(1.8rem, 5vw, 2.4rem)/1.1 Georgia, serif; }
+.safety-rules { padding-left: 1.25rem; color: var(--soft); line-height: 1.5; }
+.safety-rules li { padding-left: .25rem; margin-block: .9rem; }
+.safety-rules li::marker { color: var(--accent); }
+.safety-rules strong { color: var(--ink); }
+.dialog-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; margin-top: 1.5rem; }
+.dialog-actions a { color: var(--soft); font-size: .9rem; text-underline-offset: .2em; }
+
 @media (max-width: 790px) {
   .layout { display: flex; flex-direction: column; align-items: stretch; min-height: 0; gap: 1.35rem; }
   .lede { max-width: 40ch; }

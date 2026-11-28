@@ -13,6 +13,11 @@ const stage = document.querySelector('#ar-stage');
 const feed = document.querySelector('#ar-feed');
 const video = document.querySelector('#camera');
 const previewSurface = document.querySelector('#preview-surface');
+const safetyDialog = document.querySelector('#safety-dialog');
+function showSafetyTips() {
+  if (!safetyDialog.open) safetyDialog.showModal();
+}
+document.querySelector('#open-safety').addEventListener('click', showSafetyTips);
 
 const facade = { width: 1536, height: 1024 };
 const mural = { left: 398, top: 375, width: 827, height: 513 };
@@ -70,6 +75,11 @@ async function loadSequence(context) {
   const effects = createCourtyardEffects(scene, context.onClose);
   const action = mixer.clipAction(clip).setLoop(THREE.LoopOnce, 1);
   action.clampWhenFinished = true;
+  mixer.addEventListener('finished', showSafetyTips);
+  context.onClose(() => {
+    mixer.removeEventListener('finished', showSafetyTips);
+    if (safetyDialog.open) safetyDialog.close();
+  });
   return {
     model: scene, mixer, banner: effects.banner,
     start() {
@@ -81,6 +91,7 @@ async function loadSequence(context) {
       effects.setTime(0);
     },
     update(delta) {
+      if (safetyDialog.open) return;
       mixer.update(delta);
       effects.setTime(action.time);
     },
