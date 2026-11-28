@@ -325,7 +325,7 @@ async function startAR(context) {
   });
 }
 
-startButton.addEventListener('click', async () => {
+async function openCamera() {
   if (ar) return;
   endPreview();
   homeStatus.textContent = '';
@@ -343,10 +343,15 @@ startButton.addEventListener('click', async () => {
     homeStatus.textContent = cameraError(error);
     if (!['NotAllowedError', 'NotFoundError', 'NotReadableError'].includes(error.name)) console.error(error);
   }
-});
+}
 
+startButton.addEventListener('click', openCamera);
 stopButton.addEventListener('click', endAR);
 window.addEventListener('pagehide', () => {
   if (ar) endAR();
   endPreview();
 });
+
+if (new URLSearchParams(window.location.search).get('mode') === 'ar') {
+  openCamera();
+}
