@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from './vendor/GLTFLoader.js';
-import { createCourtyardEffects } from './courtyard-effects.js?v=run';
+import { createCourtyardEffects } from './courtyard-effects.js?v=red-pulse';
 
 const home = document.querySelector('#home');
 const homeStatus = document.querySelector('#home-status');
@@ -49,7 +49,7 @@ async function asset(path, signal) {
 }
 
 async function loadSequence(context) {
-  const buffer = await asset('./assets/kick-scene.glb?v=keyed-run', context.signal);
+  const buffer = await asset('./assets/kick-scene.glb?v=kaykit-run-1', context.signal);
   const { scene, animations } = await new GLTFLoader().parseAsync(buffer, '');
   const mixer = new THREE.AnimationMixer(scene);
   context.onClose(() => {

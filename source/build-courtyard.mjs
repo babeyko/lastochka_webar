@@ -494,17 +494,17 @@ function setFoot(limb, forward, lift, pitch, hipHeight) {
 }
 
 const bump = (t, a, b, c, d) => smoothstep(t, a, b) * (1 - smoothstep(t, c, d));
-const stridePeriod = 0.58;
-const stanceFraction = 0.32;
-const runSpeed = 0.54;
+const stridePeriod = 0.64;
+const stanceFraction = 0.31;
+const runSpeed = 0.61;
 const accelerationTime = 0.25;
 const runOriginX = -0.052;
 const soleHeight = 0.024;
 const heel = -0.023;
 const toe = 0.055;
-const landingReach = 0.092;
-const landingPitch = -0.28;
-const takeoffPitch = 0.56;
+const landingReach = 0.071;
+const landingPitch = -0.19;
+const takeoffPitch = 0.64;
 
 function poseCurve(keys, ending) {
   const phases = Float64Array.from(keys, ([phase]) => phase);
@@ -514,42 +514,40 @@ function poseCurve(keys, ending) {
   return curve;
 }
 
-// The stance compresses after contact and rises into flight before the next contact.
-const bodyCycle = poseCurve([
-  // Step phase, hip height, forward lean
-  [0.00, 0.238, 0.32],
-  [0.20, 0.222, 0.40],
-  [0.46, 0.239, 0.36],
-  [0.64, 0.269, 0.31],
-  [0.82, 0.271, 0.28],
-  [1.00, 0.238, 0.32],
-], THREE.WrapAroundEnding);
-
-const swingCycle = poseCurve([
-  // Swing phase, travel from push-off, clearance, shoe pitch
-  [0.00, 0.00, 0.000, takeoffPitch],
-  [0.14, -0.11, 0.038, 0.72],
-  [0.29, -0.07, 0.081, 0.80],
-  [0.45, 0.21, 0.093, 0.32],
-  [0.63, 0.62, 0.086, -0.12],
-  [0.82, 0.96, 0.060, -0.34],
-  [0.93, 0.99, 0.024, -0.32],
-  [1.00, 1.00, 0.000, landingPitch],
-], THREE.ZeroSlopeEnding);
-
-const armCycle = poseCurve([
-  // The arm on the landing-foot side initially swings behind the body.
-  [0.00, 1.01, -0.77],
-  [0.22, 0.51, -1.20],
-  [0.43, -0.37, -1.53],
-  [0.58, -0.86, -1.43],
-  [0.75, -0.39, -1.23],
-  [0.90, 0.63, -0.88],
-  [1.00, 1.01, -0.77],
+// Sagittal joint angles sampled from Running_B, KayKit Adventurers (CC0).
+// Source: https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0/tree/672074b73ba276876a19e8816ecdc5241817ab47
+// Source frame, thigh pitch, knee flexion, foot-to-toe pitch, elbow flexion (degrees).
+// The source has short shins and a steep foot bone; retarget to the girl's proportions below.
+const runningB = poseCurve([
+  [0, -47, 25, -6, -5],
+  [1, -40, 32, 5, -7],
+  [2, -23, 27, 26, -16],
+  [3, -11, 27, 46, -39],
+  [4, -7, 42, 57, -88],
+  [5, 0, 51, 65, -128],
+  [6, 5, 63, 77, -142],
+  [7, 2, 83, 98, -138],
+  [8, -3, 95, 121, -127],
+  [9, -3, 96, 140, -117],
+  [10, 3, 92, 151, -113],
+  [11, 7, 86, 157, -110],
+  [12, 9, 85, 159, -110],
+  [13, 5, 93, 157, -115],
+  [14, -5, 108, 150, -122],
+  [15, -18, 125, 139, -130],
+  [16, -32, 137, 120, -138],
+  [17, -46, 135, 98, -143],
+  [18, -55, 117, 76, -142],
+  [19, -58, 94, 61, -119],
+  [20, -59, 77, 48, -75],
+  [21, -60, 71, 33, -43],
+  [22, -57, 59, 15, -21],
+  [23, -51, 39, 1, -9],
+  [24, -47, 25, -6, -5],
 ], THREE.WrapAroundEnding);
 
 function runX(time) {
-  const elapsed = clamp(time - chaseStart, 0, dissolveEnd - chaseStart);
+  const elapsed = Math.max(0, time - chaseStart);
   const u = Math.min(elapsed / accelerationTime, 1);
   // Integral of eased acceleration, followed by constant forward speed.
   return runOriginX + runSpeed * (accelerationTime * (u ** 3 - 0.5 * u ** 4)
@@ -565,31 +563,53 @@ function footOnFloor(flatAnkleX, pitch, pivot) {
   };
 }
 
-function strideForFoot(time, side, rootX) {
-  const offset = side > 0 ? 0.5 : 0;
-  const stride = (time - chaseStart) / stridePeriod + offset;
-  const cycle = Math.floor(stride);
-  const phase = stride - cycle;
-  const touchdown = chaseStart + (cycle - offset) * stridePeriod;
-  const flatAnkleX = runX(touchdown) + actorScale * landingReach;
-  if (phase <= stanceFraction) {
-    // Roll from the planted heel to the planted forefoot.
-    const stance = phase / stanceFraction;
-    const pitch = landingPitch * (1 - smoothstep(stance, 0, 0.34))
-      + takeoffPitch * smoothstep(stance, 0.48, 1);
-    const { x, y } = footOnFloor(flatAnkleX, pitch, pitch < 0 ? heel : toe);
-    return { phase, forward: (x - rootX) / actorScale, lift: y - soleHeight, pitch };
-  }
+function stancePose(touchdown, progress) {
+  const pitch = landingPitch * (1 - smoothstep(progress, 0, 0.32))
+    + takeoffPitch * smoothstep(progress, 0.44, 1);
+  const anchor = runX(touchdown) + actorScale * landingReach;
+  const ankle = footOnFloor(anchor, pitch, pitch < 0 ? heel : toe);
+  const forward = (ankle.x - runX(touchdown + progress * stanceFraction * stridePeriod)) / actorScale;
+  const bend = THREE.MathUtils.degToRad(18 + 17 * Math.sin(Math.PI * progress) ** 2);
+  const reachSq = upperLeg ** 2 + lowerLeg ** 2 + 2 * upperLeg * lowerLeg * Math.cos(bend);
+  return { x: ankle.x, y: ankle.y, pitch, height: ankle.y + Math.sqrt(Math.max(0, reachSq - forward ** 2)) };
+}
 
-  const swing = (phase - stanceFraction) / (1 - stanceFraction);
-  const [travel, clearance, pitch] = swingCycle.evaluate(swing);
-  const takeoff = footOnFloor(flatAnkleX, takeoffPitch, toe);
-  const landing = footOnFloor(runX(touchdown + stridePeriod) + actorScale * landingReach, landingPitch, heel);
-  // After release the foot briefly extends behind the body before it swings forward.
-  const progress = Math.min(travel, 1);
-  const ankleX = lerp(takeoff.x, landing.x, progress);
-  const ankleY = lerp(takeoff.y, landing.y, clamp(progress, 0, 1)) + Math.max(0, clearance);
-  return { phase, forward: (ankleX - rootX) / actorScale, lift: ankleY - soleHeight, pitch };
+function pelvisHeight(time, cycle) {
+  const phase = THREE.MathUtils.euclideanModulo(cycle, 0.5);
+  const contact = time - phase * stridePeriod;
+  if (phase <= stanceFraction) return stancePose(contact, phase / stanceFraction).height;
+  const u = (phase - stanceFraction) / (0.5 - stanceFraction);
+  const off = stancePose(contact, 1).height;
+  const next = stancePose(contact + stridePeriod / 2, 0).height;
+  return lerp(off, next, u) + 0.012 * 4 * u * (1 - u);
+}
+
+function strideForFoot(time, side, hips) {
+  const phase = THREE.MathUtils.euclideanModulo((time - chaseStart) / stridePeriod + (side > 0 ? 0.5 : 0), 1);
+  const touchdown = time - phase * stridePeriod;
+  const [thigh, knee, shoe, elbow] = runningB.evaluate(phase * 24);
+  const rad = THREE.MathUtils.degToRad;
+  const rootX = runX(time);
+  let x, y, pitch;
+  if (phase <= stanceFraction) {
+    ({ x, y, pitch } = stancePose(touchdown, phase / stanceFraction));
+  } else {
+    const u = (phase - stanceFraction) / (1 - stanceFraction);
+    // Recover the heel behind the hip, then open the knee before the next contact.
+    const hipAngle = rad(thigh * 0.86 + 8);
+    const shinAngle = hipAngle + rad(knee * 0.76);
+    const swingX = rootX - actorScale * (upperLeg * Math.sin(hipAngle) + lowerLeg * Math.sin(shinAngle));
+    const swingY = hips - upperLeg * Math.cos(hipAngle) - lowerLeg * Math.cos(shinAngle);
+    const swingPitch = rad(clamp((shoe - 46) * 0.62, -18, 65));
+    const releasing = u < 0.5;
+    const edge = releasing ? stancePose(touchdown, 1) : stancePose(touchdown + stridePeriod, 0);
+    const weight = releasing ? smoothstep(u, 0, 0.28) : 1 - smoothstep(u, 0.70, 1);
+    pitch = lerp(edge.pitch, swingPitch, weight);
+    x = lerp(edge.x, swingX, weight);
+    const floor = footOnFloor(0, pitch, pitch < 0 ? heel : toe).y;
+    y = Math.max(floor, lerp(edge.y, swingY, weight)) + 0.009 * Math.sin(Math.PI * u) ** 2;
+  }
+  return { phase, thigh, elbow, forward: (x - rootX) / actorScale, lift: y - soleHeight, pitch };
 }
 
 function sampleGirl(t) {
@@ -602,13 +622,11 @@ function sampleGirl(t) {
   const cycle = (t - chaseStart) / stridePeriod;
   const gait = cycle * TAU;
   const rootX = -0.194 + 0.142 * approach + 0.017 * strike + runX(t) - runOriginX;
-  const feet = limbs.map(limb => strideForFoot(t, limb.side, rootX));
-  const [runHips, runLean] = bodyCycle.evaluate(THREE.MathUtils.euclideanModulo(cycle * 2, 1));
-  // Let the knee approach full extension without pulling the ankle off its path.
-  const maxLegReach = upperLeg + lowerLeg - 0.0017;
-  const reachableHips = Math.min(...feet.map(({ forward, lift }) =>
-    soleHeight + lift + Math.sqrt(Math.max(0, maxLegReach ** 2 - forward ** 2))));
-  const hips = lerp(0.225 - 0.012 * windup + 0.004 * strike, Math.min(runHips, reachableHips), stride);
+  const runHips = pelvisHeight(t, cycle);
+  const feet = limbs.map(limb => strideForFoot(t, limb.side, runHips));
+  const runLean = 0.18 + 0.06 * (1 - smoothstep(t, chaseStart, chaseStart + accelerationTime))
+    + 0.025 * Math.sin(gait * 2);
+  const hips = lerp(0.225 - 0.012 * windup + 0.004 * strike, runHips, stride);
   rig.position.set(rootX, ground + hips * actorScale, 0.102);
   rig.rotation.set(0, lerp(1.06 + 0.27 * approach, Math.PI / 2, facingRun), 0);
   const fade = smoothstep(t, 0, 0.29) * (1 - smoothstep(t, dissolveEnd - 0.07, dissolveEnd));
@@ -631,7 +649,8 @@ function sampleGirl(t) {
       + (kickLeg ? 0.051 * windup + 0.082 * strike : 0);
     setFoot(limb, lerp(readyForward, run.forward, stride), lerp(readyLift, run.lift, stride),
       lerp(kickLeg ? -0.15 * strike : 0, run.pitch, stride), hips);
-    const [armSwing, elbowBend] = armCycle.evaluate(run.phase);
+    const armSwing = THREE.MathUtils.degToRad((feet[1 - i].thigh - run.thigh) * 0.65) - runLean;
+    const elbowBend = THREE.MathUtils.degToRad(-62 + 0.29 * run.elbow);
     limb.shoulder.rotation.set(lerp(0.10 + 0.29 * Math.sin(shortStep) * approachStrength
       + limb.side * 0.39 * strike, armSwing, stride),
     limb.side * 0.05 * stride, limb.side * (0.14 + 0.13 * windup + 0.03 * stride));

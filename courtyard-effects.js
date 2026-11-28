@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 
 const ease = THREE.MathUtils.smoothstep;
+const bannerCream = new THREE.Color('#f9e8c5');
+const bannerRed = new THREE.Color('#ff6058');
+const pulsePeriod = 1.4;
 const scatter = (i, offset) => ((Math.sin(i * 11.425 + offset * 39.38) * 42573.662) % 1 + 1) % 1;
 
 function makeBanner() {
@@ -15,11 +18,6 @@ function makeBanner() {
   ctx.strokeStyle = '#eabb62';
   ctx.lineWidth = 5;
   ctx.stroke();
-  ctx.fillStyle = '#f9e8c5';
-  ctx.font = 'bold 116px Arial, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('Осторожно, дети!', 640, 91, 1190);
   const texture = new THREE.CanvasTexture(image);
   texture.colorSpace = THREE.SRGBColorSpace;
   const geometry = new THREE.PlaneGeometry(0.946, 0.129);
@@ -27,7 +25,25 @@ function makeBanner() {
   const mesh = new THREE.Mesh(geometry, material);
   mesh.name = 'WarningBanner';
   mesh.renderOrder = 3;
-  return { mesh, texture, geometry, material };
+
+  const letters = document.createElement('canvas');
+  letters.width = image.width;
+  letters.height = image.height;
+  const ink = letters.getContext('2d');
+  ink.font = 'bold 116px Arial, sans-serif';
+  ink.textAlign = 'center';
+  ink.textBaseline = 'middle';
+  ink.fillStyle = '#fff';
+  ink.fillText('Осторожно, дети!', 640, 91, 1190);
+  const textTexture = new THREE.CanvasTexture(letters);
+  textTexture.colorSpace = THREE.SRGBColorSpace;
+  const textMaterial = new THREE.MeshBasicMaterial({
+    map: textTexture, color: bannerCream, transparent: true, depthWrite: false, toneMapped: false,
+  });
+  const textMesh = new THREE.Mesh(geometry, textMaterial);
+  textMesh.renderOrder = mesh.renderOrder + 1;
+  mesh.add(textMesh);
+  return { mesh, texture, geometry, material, textTexture, textMaterial };
 }
 
 function prepareDissolve(girl) {
@@ -85,6 +101,8 @@ export function createCourtyardEffects(stage, disposeWithScene) {
     banner.texture.dispose();
     banner.geometry.dispose();
     banner.material.dispose();
+    banner.textTexture.dispose();
+    banner.textMaterial.dispose();
   });
 
   function setTime(time) {
@@ -92,6 +110,9 @@ export function createCourtyardEffects(stage, disposeWithScene) {
     const slide = 1 - (1 - entry) ** 3;
     banner.mesh.position.set(0.01 - 0.50 * (1 - slide), 0.238 + 0.020 * (1 - slide), 0.019);
     banner.material.opacity = ease(entry, 0, 0.23) * (1 - ease(time, timing.duration - 0.90, timing.duration - 0.36));
+    const pulse = (1 - Math.cos(2 * Math.PI * time / pulsePeriod)) / 2;
+    banner.textMaterial.color.lerpColors(bannerCream, bannerRed, pulse);
+    banner.textMaterial.opacity = banner.material.opacity;
     banner.mesh.visible = banner.material.opacity > 0.001;
 
     progress.value = ease(time, timing.dissolveStart, timing.dissolveEnd - 0.09);
