@@ -75,9 +75,7 @@ async function loadSequence(context) {
   const effects = createCourtyardEffects(scene, context.onClose);
   const action = mixer.clipAction(clip).setLoop(THREE.LoopOnce, 1);
   action.clampWhenFinished = true;
-  mixer.addEventListener('finished', showSafetyTips);
   context.onClose(() => {
-    mixer.removeEventListener('finished', showSafetyTips);
     if (safetyDialog.open) safetyDialog.close();
   });
   return {
@@ -177,6 +175,7 @@ previewButton.addEventListener('click', async () => {
     sequence.mixer.addEventListener('finished', () => {
       context.onClick = begin;
       previewButton.textContent = 'Повторить сцену';
+      showSafetyTips();
     });
     begin();
     view.play(sequence.update);
@@ -210,6 +209,42 @@ function cameraError(error) {
     case 'NotReadableError': return 'Камеру не удалось открыть. Проверьте, свободна ли она.';
     default: return 'Не удалось запустить AR. Проверьте, что страница открыта через HTTPS или localhost и WebGL доступен.';
   }
+}
+
+function attachFacadeCard(context, sequence, anchor, camera) {
+  const card = document.querySelector('#facade-card');
+  const viewport = new THREE.Matrix4();
+  const transform = new THREE.Matrix4();
+  // The button spans 90% of the marker. CSS pixels point down, marker Y points up.
+  const unitsPerPixel = 0.90 / parseFloat(getComputedStyle(card).width);
+  const placement = new THREE.Matrix4().makeScale(unitsPerPixel, -unitsPerPixel, unitsPerPixel);
+  placement.setPosition(-0.45, 0.15, 0.002);
+  let finished = false;
+  const reveal = () => { finished = true; };
+  const hide = () => {
+    finished = false;
+    card.hidden = true;
+  };
+  sequence.mixer.addEventListener('finished', reveal);
+  card.addEventListener('click', showSafetyTips, { signal: context.signal });
+  context.onClose(() => {
+    sequence.mixer.removeEventListener('finished', reveal);
+    hide();
+  });
+  return {
+    hide,
+    update() {
+      if (!finished) return;
+      const w = feed.clientWidth / 2;
+      const h = feed.clientHeight / 2;
+      viewport.set(w, 0, 0, w, 0, -h, 0, h, 0, 0, 1, 0, 0, 0, 0, 1);
+      anchor.updateWorldMatrix(true, false);
+      transform.copy(viewport).multiply(camera.projectionMatrix).multiply(camera.matrixWorldInverse)
+        .multiply(anchor.matrixWorld).multiply(placement);
+      card.style.transform = 'matrix3d(' + transform.elements.join(',') + ')';
+      card.hidden = false;
+    },
+  };
 }
 
 async function startAR(context) {
@@ -258,6 +293,7 @@ async function startAR(context) {
       }
       if (anchor.visible === found) return;
       anchor.visible = found;
+      facadeCard.hide();
       if (found) sequence.start();
       else sequence.stop();
       arState(found ? 'tracking' : 'scanning');
@@ -282,6 +318,7 @@ async function startAR(context) {
     return [frameWidth, frameHeight];
   });
   view.scene.add(anchor);
+  const facadeCard = attachFacadeCard(context, sequence, anchor, camera);
   tracker.dummyRun(video);
   arState('scanning');
   tracker.processVideo(video);
@@ -297,6 +334,7 @@ async function startAR(context) {
     anchor.position.lerp(measuredPosition, frameWeight);
     anchor.quaternion.slerp(measuredRotation, frameWeight);
     sequence.update(delta);
+    facadeCard.update();
   });
 }
 

@@ -6,9 +6,9 @@
   <meta name="theme-color" content="#121611">
   <title>Осторожно, дети! — AR-инсталляция</title>
   <link rel="icon" href="./assets/courtyard-mural.png">
-  <link rel="stylesheet" href="./style.css?v=pedestrian">
+  <link rel="stylesheet" href="./style.css?v=facade-card">
   <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
-  <script type="module" src="./main.js?v=pedestrian"></script>
+  <script type="module" src="./main.js?v=facade-card"></script>
 </head>
 <body>
   <main class="layout" id="home">
@@ -50,6 +50,11 @@
     <div class="ar-stage" id="ar-stage">
       <div class="ar-feed" id="ar-feed">
         <video id="camera" playsinline muted autoplay></video>
+        <button id="facade-card" type="button" aria-haspopup="dialog" aria-controls="safety-dialog" hidden>
+          <strong>Мяч укатился на дорогу?</strong>
+          <span>Останься на тротуаре и позови взрослого.</span>
+          <span class="card-link">Открыть памятку пешехода →</span>
+        </button>
       </div>
     </div>
   </section>
