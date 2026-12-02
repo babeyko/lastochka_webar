@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-export async function createCourtyardEffects(scene, onClose) {
+export function createCourtyardEffects(scene) {
   const girl = scene.getObjectByName('Girl');
   const ball = scene.getObjectByName('Ball');
   const banner = scene.getObjectByName('WarningBanner');
@@ -9,14 +9,6 @@ export async function createCourtyardEffects(scene, onClose) {
   let fill;
   banner.traverse(node => { if (node.material?.name === 'BannerFill') fill = node.material; });
 
-  const texture = await new THREE.TextureLoader().loadAsync(new URL('./assets/mural-title-ball.webp', import.meta.url).href);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  const backing = new THREE.Mesh(
-    new THREE.PlaneGeometry(1, 513 / 827),
-    new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, toneMapped: false }),
-  );
-  backing.renderOrder = -2;
-  scene.add(backing);
   const progress = { value: 0 };
   const inverse = { value: new THREE.Matrix4() };
   const paints = new Set();
@@ -35,12 +27,6 @@ export async function createCourtyardEffects(scene, onClose) {
         }`);
     };
   }
-  onClose(() => {
-    backing.removeFromParent();
-    backing.geometry.dispose();
-    backing.material.dispose();
-    texture.dispose();
-  });
   const a = new THREE.Color(), b = new THREE.Color();
   function setTime(time) {
     const frame = THREE.MathUtils.clamp(time * 24, 0, pulse.length - 1);
@@ -48,8 +34,6 @@ export async function createCourtyardEffects(scene, onClose) {
     fill.color.lerpColors(a.fromArray(pulse[i]), b.fromArray(pulse[Math.min(i + 1, pulse.length - 1)]), frame-i);
     const ease = THREE.MathUtils.smoothstep;
     const reveal = ease(time, 0, .23);
-    backing.material.opacity = reveal * (1-ease(time,timing.duration-.30,timing.duration));
-    backing.visible = backing.material.opacity > .001;
     girl.scale.setScalar(reveal);
     ball.scale.setScalar(reveal * (1-ease(time,timing.duration-.44,timing.duration-.10)));
     banner.scale.setScalar(1-ease(time,timing.duration-.28,timing.duration));

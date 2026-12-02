@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from './vendor/GLTFLoader.js';
-import { createCourtyardEffects } from './courtyard-effects.js?v=blender-mural';
+import { createCourtyardEffects } from './courtyard-effects.js?v=clear-facade';
 
 const home = document.querySelector('#home');
 const homeStatus = document.querySelector('#home-status');
@@ -72,8 +72,7 @@ async function loadSequence(context) {
   context.signal.throwIfAborted();
   const clip = animations.find(item => item.name === 'KickAndChase');
   if (!clip) throw new Error('Клип KickAndChase отсутствует');
-  const effects = await createCourtyardEffects(scene, context.onClose);
-  context.signal.throwIfAborted();
+  const effects = createCourtyardEffects(scene);
   const action = mixer.clipAction(clip).setLoop(THREE.LoopOnce, 1);
   action.clampWhenFinished = true;
   context.onClose(() => {
