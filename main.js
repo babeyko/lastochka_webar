@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from './vendor/GLTFLoader.js';
-import { createCourtyardEffects } from './courtyard-effects.js?v=red-pulse';
+import { createCourtyardEffects } from './courtyard-effects.js?v=blender-mural';
 
 const home = document.querySelector('#home');
 const homeStatus = document.querySelector('#home-status');
@@ -54,7 +54,7 @@ async function asset(path, signal) {
 }
 
 async function loadSequence(context) {
-  const buffer = await asset('./assets/kick-scene.glb?v=kaykit-run-1', context.signal);
+  const buffer = await asset('./assets/blender-run.glb', context.signal);
   const { scene, animations } = await new GLTFLoader().parseAsync(buffer, '');
   const mixer = new THREE.AnimationMixer(scene);
   context.onClose(() => {
@@ -72,14 +72,15 @@ async function loadSequence(context) {
   context.signal.throwIfAborted();
   const clip = animations.find(item => item.name === 'KickAndChase');
   if (!clip) throw new Error('Клип KickAndChase отсутствует');
-  const effects = createCourtyardEffects(scene, context.onClose);
+  const effects = await createCourtyardEffects(scene, context.onClose);
+  context.signal.throwIfAborted();
   const action = mixer.clipAction(clip).setLoop(THREE.LoopOnce, 1);
   action.clampWhenFinished = true;
   context.onClose(() => {
     if (safetyDialog.open) safetyDialog.close();
   });
   return {
-    model: scene, mixer, banner: effects.banner,
+    model: scene, mixer,
     start() {
       action.reset().play();
       effects.setTime(0);
@@ -165,7 +166,7 @@ previewButton.addEventListener('click', async () => {
     anchor.position.set((mural.left + mural.width / 2) / facade.width - 0.5,
       (facade.height / 2 - mural.top - mural.height / 2) / facade.width, 0);
     anchor.scale.setScalar(mural.width / facade.width);
-    anchor.add(sequence.model, sequence.banner);
+    anchor.add(sequence.model);
     view.scene.add(anchor);
     const begin = () => {
       sequence.start();
@@ -276,7 +277,7 @@ async function startAR(context) {
   video.height = inputHeight;
   const anchor = new THREE.Group();
   anchor.visible = false;
-  anchor.add(sequence.model, sequence.banner);
+  anchor.add(sequence.model);
   const origin = new THREE.Matrix4();
   const measuredMatrix = new THREE.Matrix4();
   const measuredPosition = new THREE.Vector3();
@@ -370,4 +371,6 @@ window.addEventListener('pagehide', () => {
 
 if (new URLSearchParams(window.location.search).get('mode') === 'ar') {
   openCamera();
+} else if (new URLSearchParams(location.search).get('mode') === 'preview') {
+  previewButton.click();
 }
